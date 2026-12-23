@@ -1,225 +1,38 @@
-# BeanShell - Simple Java Scripting
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Build workflow](https://github.com/beanshell/beanshell/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/beanshell/beanshell/actions/workflows/maven.yml) [![codecov](https://codecov.io/gh/beanshell/beanshell/branch/main/graph/badge.svg)](https://codecov.io/gh/beanshell/beanshell)
-[![coverity](https://scan.coverity.com/projects/16379/badge.svg)](https://scan.coverity.com/projects/beanshell-beanshell)
-[![Known Vulnerabilities](https://snyk.io/test/github/beanshell/beanshell/badge.svg)](https://snyk.io/test/github/beanshell/beanshell)
+# BeanShell (QFun Android fork)
 
-The **official** and **active** project home for BeanShell.
+本仓库是 QFun 使用的 BeanShell 独立 Android library fork，上游基线为 [beanshell/beanshell](https://github.com/beanshell/beanshell) 的 `main` 分支提交 `7f83fdaf1e0e99b26de41dbc6e33bf63bc4926c1`（2026-12-22）。原 fork 基线 `eee36c8` 落后上游 357 个提交，现已整体重建到该新基线。
 
-## NOTICE: BeanShell 3.0 released
-[BeanShell 3.0.0](https://github.com/beanshell/beanshell/releases/tag/3.0.0) is available from GitHub releases and Maven Central. Scripts written for 2.x should read [MIGRATION.md](MIGRATION.md). Support for legacy releases reached end-of-life; only issues and pull requests against main will be accepted.
-
-Most of the outstanding issues were [imported from Sourceforge](https://github.com/beanshell/beanshell/labels/auto-migrated%20sourceforge), where they were reported many years ago and are now orphaned without owners. The majority has already been resolved on main. **An earnest call goes out for assistance in processing these issues to verify whether they are still valid, reproducible, or already resolved.**
-
-New language enhancements remain open for [comments and discussion](https://github.com/beanshell/beanshell/labels/discussion).
-
-Items identified as [out of scope for 3.0](https://github.com/beanshell/beanshell/labels/out%20of%20scope%20v3.0) are scheduled for the next release.
- * `StrictJava` compliance, unit tests, and outstanding issues
- * Updated [documentation](http://beanshell.org/manual/contents.html). The [discussions](https://github.com/beanshell/beanshell/labels/discussion) double as future documentation.
-
-## Introduction
-BeanShell is a small, free, embeddable Java source interpreter written in Java with object scripting language features. BeanShell executes standard Java syntax dynamically and extends it with common scripting conveniences such as loose types, commands, and method closures like those in Perl and JavaScript.
-
-You can use BeanShell interactively for Java experimentation and debugging as well as to extend your applications in new ways. Scripting Java lends itself to various applications, including rapid prototyping, user scripting extension, rules engines, configuration, testing, dynamic deployment, embedded systems, and Java education.
-
-BeanShell is small and embeddable, so you can call BeanShell from your Java applications to execute Java code dynamically at run-time or to provide extensibility in your applications. Alternatively, you can use standalone BeanShell scripts to work with Java objects and APIs to manipulate Java applications dynamically. Since BeanShell is written in Java and runs in the same VM as your application, you can freely pass references to "live" objects into scripts and return them as results.
-
-## License
-
-Starting with version 2.0b5, BeanShell is licensed under the
-[Apache License, version 2.0](http://www.apache.org/licenses/LICENSE-2.0). See [LICENSE](LICENSE) for details and the [NOTICE](NOTICE) file for required attributions.
-
-## Download
-
-### Source code
-The development branch is main. To build, pull the project, and run the maven command.
+## 构建与消费
 
 ```shell
-$ mvn install
+./gradlew assembleRelease
+./gradlew publishReleasePublicationToLocalRepository
 ```
 
-Building BeanShell requires JDK 8 or newer. The resulting JAR targets Java 8 and runs on Java 8, Java 11, Java 17, Java 21, and Java 25.
+产物为 Android AAR，本地/GitHub Packages/Maven Central 坐标为 `io.github.xunyyds:beanshell:1.0.1`，JitPack 坐标为 `com.github.xunyyds:BeanShell:1.0.1`（QFun-it 使用后者）。模块 `minSdk = 26`，Java 21 编译，仅依赖 `com.android.dx:dx`（Dex 字节码转换）与 JUnit（单元测试）。
 
-The source code releases can be downloaded from [GitHub releases](https://github.com/beanshell/beanshell/releases)
+仓库直接入库 JavaCC 8.1.0 从 `src/main/jjtree/bsh.jjt` 生成的 Parser 相关源码，构建期不再重新生成，以免覆盖针对 Android 的手工调整；上游手写的 42 个 `BSH*.java` AST 节点实现保持原样。`Interpreter.VERSION` 由 `src/main/resources/bsh/version.properties` 提供，无需 Maven 资源过滤。
 
-Latest releases:
+## 保留的 QFun 定制
 
- - [BeanShell 3.0.0](https://github.com/beanshell/beanshell/releases/tag/3.0.0) - [source zip](https://github.com/beanshell/beanshell/archive/refs/tags/3.0.0.zip)
- - [BeanShell 2.1.1](https://github.com/beanshell/beanshell/releases/tag/2.1.1) (legacy) - [bsh-2.1.1-src.zip](https://github.com/beanshell/beanshell/releases/download/2.1.1/bsh-2.1.1-src.zip)
+- `bsh/classpath/BshLoaderManager`：Dex/外部 ClassLoader 注册与按文件 MD5 缓存的 `InMemoryDexClassLoader`。
+- `bsh/classpath/BshScriptClassLoader`：脚本动态类 DEX 化与加载。
+- `bsh/classpath/DexClassDefiner`、`bsh/util/DexClassLoaderHelper`、`bsh/util/DataUtil`：Dex 转换与文件校验工具。
+- `BshClassManager.defineClass` 与 `BshLambda` 的类定义路径已切换到 Android `InMemoryDexClassLoader`，同时保留上游的 Lambda 活引用捕获、嵌套 this 委派与并发缓存修复。
+- `NameSpace.getClass` 中的 `BshLoaderManager.getClass(name)` Dex 查找钩子。
+- `BshMethod(Method, Object)` 公共构造函数，供宿主以 Java 反射方法注册插件 API。
+- `Interpreter.eval` / `BshMethod.invoke` 同步与 `NameSpace.methods` 并发容器，用于 QFun 多协程回调共享单个 Interpreter 的场景；AST 节点自身缓存仍非完全线程安全，建议每个插件独立 Interpreter。
 
+## 丢弃的旧 fork 定制
 
-### Maven
+- 手写 `NumericLiterals.java` 与手写 `Parser` / `CharStream` 词法语法三件套，改用上游语义：下划线分隔、0b/0x/0 八进制与 O/S/I/L/W 后缀、最小负数 carve-out、按 Java 赋值规则检查范围（显式 cast 才回绕）、整数提升为 long/BigInteger（`0xffffffff` 求值为 `4294967295L` 而非 `-1`）。
+- 桌面/服务端模块：`bsh/engine/*`、AWT/Swing Console、JSR-223 ScriptEngineFactory、桌面命令脚本与资源，以及依赖 AWT 的单元测试。
+- 旧 README 中「动态注册 Activity」描述；fork 源码中不存在相关实现。
 
-BeanShell is published to Maven Central under the `io.github.beanshell` groupId. The legacy 2.1.1 release is available there now:
+## 测试
 
-```xml
-    <dependencies>
-       <dependency>
-         <groupId>io.github.beanshell</groupId>
-         <artifactId>bsh</artifactId>
-         <version>2.1.1</version>
-       </dependency>
-    </dependencies>
-```
+`src/test/java` 保留与 Android library 兼容的数值语义、解析、命名空间、类路径缓存、并发与 SecurityGuard 回归子集；`src/test/java/bsh/NumericSemanticsTest.java` 已按上游数值语义重写。依赖 JSR-223、AWT/Console 或 JVM 原生 bytecode `defineClass` 的上游用例未纳入。
 
-as is BeanShell 3.0.0:
+## 许可与来源
 
-```xml
-    <dependencies>
-       <dependency>
-         <groupId>io.github.beanshell</groupId>
-         <artifactId>bsh</artifactId>
-         <version>3.0.0</version>
-       </dependency>
-    </dependencies>
-```
-
-### JAR binary
-
-You can also download the `bsh.jar` binary from the releases page or the link below:
-
-- [bsh-3.0.0.jar](https://github.com/beanshell/beanshell/releases/download/3.0.0/bsh-3.0.0.jar)
-- [bsh-2.1.1.jar](https://github.com/beanshell/beanshell/releases/download/2.1.1/bsh-2.1.1.jar) (legacy)
-
-If you want to execute the Beanshell [User Interface](https://github.com/beanshell/beanshell/wiki/Desktop), either double-click the JAR file, or run it with:
-
-```shell
-$ java -jar bsh-3.0.0.jar
-```
-
-For a BeanShell interactive shell, you can either use the `java` command:
-
-```shell
-$ java -cp bsh-3.0.0.jar bsh.Interpreter
-```
-
-or the supplied helper scripts `bsh` or `bsh.bat`, available under the scripts folder.
-
-
-BeanShell 3.0 needs Java 8 or later.
-
-## Build
-
-```shell
-$ mvn clean install
-```
-
-## Contribute
-
-You are encouraged to raise a Github [Pull Request](https://github.com/beanshell/beanshell/pulls) with any suggested improvements and fixes!
-
-You can also raise an [issue](https://github.com/beanshell/beanshell/issues) for any questions or bugs. Remember, your stack trace might be particularly useful for others!
-
-Please note only issues and pull requests made against the main branch will be considered.
-
-## Documentation
-
-For full documentation, see the [BeanShell wiki](https://github.com/beanshell/beanshell/wiki) and the [FAQ](https://github.com/beanshell/beanshell/wiki/FAQ) for frequently asked questions.
-
-See the [script migration guide](MIGRATION.md) for compatibility examples and the [changelog](CHANGES.md) for build and Java integration notices.
-
-See the [SecurityGuard guide](SecurityGuard.md) for Java embedding examples and application-defined script policies.
-
-The old documentation available at [http://beanshell.org](http://www.beanshell.org/docs.html) may also be useful.
-
-### Summary of features
-
- - Dynamic execution of the entire Java syntax, Java code fragments, loosely typed Java, and additional scripting conveniences.
- - Transparent access to all Java objects and APIs.
- - Runs in three modes: Command Line, Console, and Applet.
- - Works in security-constrained environments without a classloader or bytecode generation for most features.
- - The interpreter is small, ~400K jar file.
- - Pure Java.
- - It's Free!!!
-
-### Java evaluation features
-
-- Dynamically evaluate full Java source classes, isolated Java methods, statements, and expressions.
-
-### Scripting features
-
-- Optionally typed variables.
-- Scripted methods with optionally typed arguments and return values
-- Scripted objects (method closures)
-- Scripted interfaces and event handlers.
-- Lambda expressions (Java 8 syntax), usable with Java APIs without casts.
-- Convenience syntax for working with JavaBean? Properties, hashtables, and primitive wrapper types.
-- Auto-allocation of variables to emulate Java properties files.
-- Extensible set of utility and shell-like commands
-- Dynamic classpath management, including fine-grained class reloading
-- Dynamic command loading and user command path
-- Sophisticated namespace and callstack management
-- Detailed error reporting
-
-### BeanShell Uses
-
-- Interactive Java - try out object features, APIs, and GUI widgets - "hands-on".
-- Scripting extension for applications - Allow your applications to be extended via scripts in an intuitive and simple way.
-- Macro Languages - Generate scripts as macros and execute them live in your VM easily.
-- Education - Teach Java in a hands-on, live environment
-- Expression evaluator for scientific, financial apps, and rules engines - evaluate complex expressions with conditions and loops.
-- Remote debugging - Embed a live, remotely accessible shell/command line in your application with just a few lines of code.
-- Use BeanShell declaratively to replace properties files and replace startup config files with real scripts that perform complex initialization and setup with the full Java syntax at their disposal.
-
-## Threading and concurrency
-
-The supported contract is one `Interpreter` per thread, with each thread's own `Interpreter` used only from that thread.
-
-What is not safe:
-
-- Calling `eval()` or `source()` concurrently on one shared `Interpreter`. Its global `NameSpace` and the AST nodes a parsed script produces hold plain, unsynchronized state that gets read and written during evaluation, so two threads sharing an interpreter can corrupt each other's results or throw spurious errors ([#881](https://github.com/beanshell/beanshell/issues/881)).
-- Sharing one `NameSpace` across threads for the same reason, even without a shared `Interpreter`.
-- Sharing a scripted method, class, or other parsed artifact across threads: the first evaluation of a shared AST node can cache resolved state (a method's parameter types, a variable declarator) into the node itself, and that caching isn't synchronized.
-- Using `bsh.system` (or its alias `bsh.shared`) from more than one thread. Every `Interpreter` in the JVM is wired to the same underlying `NameSpace`, so this one is shared even between otherwise fully independent interpreters on separate threads.
-
-`PreparsedScript` narrows the exposure — each `invoke()` runs in a fresh child scope — but resolving an unqualified class name for the first time can still fall through to the shared parent namespace and write its class cache unsynchronized, so it's not a guarantee under concurrent use.
-
-One further known, bounded limitation: declaring a scripted class that's never instantiated or otherwise initialized can pin its declaring `Interpreter` in memory indefinitely ([#843](https://github.com/beanshell/beanshell/issues/843)). A class that goes on to be used releases normally.
-
-## Development road map
-
-This was the road map for BeanShell 3.0. The unchecked items carry over to later releases.
-
- - [x] Merge fork BeanShell2
- - [x] Support for Java 9/10 with illegal access denied
- - [x] Implement varargs
- - [x] Implement try with resources
- - [x] Implement multi-catch
- - [x] Implement interfaces: constants, static, and default methods
- - [x] Implement generics parsing
- - [x] Implement final modifier
- - [x] Implement BigInteger/BigDecimal and number coercion
- - [x] Make all current unit tests pass
- - [x] Increase unit tests code coverage 70%
- - [ ] Resolve all critical outstanding issues and process pull requests
- - [ ] Apply uniform code style and Javadocs
- - [ ] Consider feedback from [community discussions](/beanshell/beanshell/labels/discussion)
-
-## Projects using BeanShell
-
-Projects that we know of that are using BeanShell. Is your project not listed here? Let us know by submitting an [issue](/beanshell/beanshell/issues).
-
- * [Apache Ant](https://ant.apache.org/manual/Tasks/script.html)
- * [Apache Camel](http://camel.apache.org/beanshell.html)
- * [Apache Maven](https://maven.apache.org/plugin-tools/maven-plugin-plugin/examples/beanshell-mojo.html)
- * [Apache OpenOffice](http://www.openoffice.org/framework/scripting/scriptingf1/developer-guide.html)
- * [Apache Taverna](https://taverna.incubator.apache.org/introduction/services-in-taverna)
- * [Apache jMeter](https://jmeter.apache.org/usermanual/component_reference.html#BeanShell_Sampler)
- * [CA DevTest](https://docops.ca.com/devtest-solutions/8-0-2/en/using/using-ca-application-test/using-the-workstation-and-console-with-ca-application-test/advanced-features/using-beanshell-in-devtest/using-beanshell-scripting-language)
- * [Cisco Prime Network](https://www.cisco.com/c/en/us/td/docs/net_mgmt/prime/network/5-0/customization/guide/CiscoPrimeNetwork-5-0-CustomizationGuide/appendix-commandbuilder.html)
- * [ImageJ](https://imagej.net/BeanShell_Scripting)
- * [JDE for Emacs](https://www.emacswiki.org/emacs/JavaDevelopmentEnvironment)
- * [Joget](https://dev.joget.org/community/display/KBv6/Bean+Shell+Programming+Guide)
- * [LibreOffice](https://help.libreoffice.org/Common/Scripting_LibreOffice)
- * [LifeRay](https://dev.liferay.com/discover/portal/-/knowledge_base/7-0/using-liferays-script-engine)
- * [Mentawai](http://old.mentaframework.org/configuration.jsp?loc=en)
- * [Micro-Manager](https://micro-manager.org/wiki/Script_Panel_GUI)
- * [NetBeans](http://plugins.netbeans.org/plugin/40982/beanshell)
- * [OpenJUMP](http://ojwiki.soldin.de/index.php?title=Scripting_with_BeanShell)
- * [OpenKM](https://www.openkm.com/wiki/index.php/Scripting_-_OpenKM_6.2)
- * [Spring](https://docs.spring.io/spring-framework/docs/3.2.x/spring-framework-reference/html/dynamic-language.html)
- * [TestNG](https://testng.org/doc/documentation-main.html#beanshell)
- * [jAlbum](https://jalbum.net/help/en/Scripting)
- * [jEdit](http://www.jedit.org/users-guide/beanshell-intro.html)
- * [Jupyter Notebooks](https://github.com/opeongo/jupyter_beanshell)
-
+BeanShell 自 2.0b5 起以 [Apache License 2.0](LICENSE) 授权，归属与第三方声明见 [NOTICE](NOTICE)。本 fork 的上游源码来自 beanshell/beanshell，Android 定制与 Dex 加载适配来自 QFun 项目原有 BeanShell fork。
