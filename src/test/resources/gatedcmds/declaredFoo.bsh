@@ -1,1 +1,0 @@
-declaredFoo() { return "cmd"; }
