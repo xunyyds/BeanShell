@@ -735,7 +735,7 @@ public class Interpreter
     exception handling.
     */
 
-    public Object eval(
+    public synchronized Object eval(
         Reader in, NameSpace nameSpace, String sourceFileInfo
             /*, CallStack callstack */ )
         throws EvalError

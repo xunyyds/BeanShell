@@ -83,7 +83,10 @@ public abstract class Invocable implements Member {
         isSynthetic = member.isSynthetic();
         if (Capabilities.haveAccessibility()
                 && member.getDeclaringClass() != Class.class)
-            member.setAccessible(true);
+            try {
+                member.setAccessible(true);
+            } catch (Throwable ignored) {
+            }
     }
 
     /** abstract method declaration contract. */

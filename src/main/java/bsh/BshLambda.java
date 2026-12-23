@@ -27,13 +27,13 @@ package bsh;
 import java.io.InvalidObjectException;
 import java.io.ObjectStreamException;
 import java.io.Serializable;
+import java.nio.ByteBuffer;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
-import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -43,10 +43,12 @@ import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import bsh.classpath.DexClassDefiner;
 import bsh.org.objectweb.asm.ClassWriter;
 import bsh.org.objectweb.asm.MethodVisitor;
 import bsh.org.objectweb.asm.Opcodes;
 import bsh.org.objectweb.asm.Type;
+import dalvik.system.InMemoryDexClassLoader;
 
 /**
     The runtime value of a lambda expression. Opaque until coerced to a
@@ -126,8 +128,15 @@ public class BshLambda implements Serializable {
                 return type;
         }
         MarkerLoader loader = AccessController.doPrivileged(
-            (PrivilegedAction<MarkerLoader>) () -> new MarkerLoader(wanted));
-        Class<?> defined = loader.define();
+            (PrivilegedAction<MarkerLoader>) () -> {
+                String name = MARKER_PREFIX + MARKER_COUNT.incrementAndGet();
+                ClassWriter cw = new ClassWriter(0);
+                cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
+                    name.replace('.', '/'), null, "java/lang/Object", null);
+                cw.visitEnd();
+                return new MarkerLoader(wanted, DexClassDefiner.toDex(name, cw.toByteArray()), name);
+            });
+        Class<?> defined = loader.definedType;
         synchronized (MARKERS) {
             WeakReference<Class<?>> ref = MARKERS.get(wanted);
             Class<?> raced = ref == null ? null : ref.get();
@@ -140,22 +149,18 @@ public class BshLambda implements Serializable {
 
     // Parented on bsh's own loader, so bsh code may call getClassLoader() on a
     // marker without a permission check.
-    private static final class MarkerLoader extends ClassLoader {
+    private static final class MarkerLoader extends InMemoryDexClassLoader {
         final LambdaDescriptor descriptor;
+        final Class<?> definedType;
 
-        MarkerLoader(LambdaDescriptor descriptor) {
-            super(BshLambda.class.getClassLoader());
+        MarkerLoader(LambdaDescriptor descriptor, ByteBuffer dex, String name) {
+            super(new ByteBuffer[] { dex }, BshLambda.class.getClassLoader());
             this.descriptor = descriptor;
-        }
-
-        Class<?> define() {
-            String name = MARKER_PREFIX + MARKER_COUNT.incrementAndGet();
-            ClassWriter cw = new ClassWriter(0);
-            cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
-                name.replace('.', '/'), null, "java/lang/Object", null);
-            cw.visitEnd();
-            byte[] bytes = cw.toByteArray();
-            return defineClass(name, bytes, 0, bytes.length, BSH_DOMAIN);
+            try {
+                this.definedType = loadClass(name);
+            } catch (ClassNotFoundException e) {
+                throw new RuntimeException("Cannot load lambda marker " + name, e);
+            }
         }
     }
 
@@ -779,7 +784,11 @@ public class BshLambda implements Serializable {
         // A racing duplicate just goes unused.
         // Privileged, like marker definition: bsh's own domain needs createClassLoader, not the script's caller.
         wrapper = AccessController.doPrivileged((PrivilegedAction<Class<?>>) () ->
-            new WrapperLoader(functionalInterface.getClassLoader()).define(functionalInterface));
+            {
+                String name = WrapperGenerator.className(functionalInterface);
+                return new WrapperLoader(functionalInterface.getClassLoader(), name,
+                    functionalInterface).define(name);
+            });
         synchronized (WRAPPERS) {
             Class<?> raced = cachedWrapper(functionalInterface);
             if (raced != null)
@@ -796,16 +805,11 @@ public class BshLambda implements Serializable {
         }
     }
 
-    // Wrappers run with bsh's own permissions under a SecurityManager.
-    private static final ProtectionDomain BSH_DOMAIN = AccessController.doPrivileged(
-        (PrivilegedAction<ProtectionDomain>) BshLambda.class::getProtectionDomain);
-
-    // Parented on the interface's own loader, like a JDK Proxy, so the wrapper
-    // links against that exact interface and its signature types; never through
-    // a class manager, whose defineClass reloads classes and flushes caches.
-    private static final class WrapperLoader extends ClassLoader {
-        WrapperLoader(ClassLoader interfaceLoader) {
-            super(interfaceLoader);
+    private static final class WrapperLoader extends InMemoryDexClassLoader {
+        WrapperLoader(ClassLoader interfaceLoader, String name, Class<?> functionalInterface) {
+            super(new ByteBuffer[] { DexClassDefiner.toDex(name,
+                WrapperGenerator.generateBytes(name.replace('.', '/'), functionalInterface)) },
+                interfaceLoader);
         }
 
         @Override
@@ -817,10 +821,12 @@ public class BshLambda implements Serializable {
             return super.loadClass(name, resolve);
         }
 
-        Class<?> define(Class<?> functionalInterface) {
-            String name = WrapperGenerator.className(functionalInterface);
-            byte[] bytes = WrapperGenerator.generateBytes(name.replace('.', '/'), functionalInterface);
-            return defineClass(name, bytes, 0, bytes.length, BSH_DOMAIN);
+        Class<?> define(String name) {
+            try {
+                return loadClass(name);
+            } catch (ClassNotFoundException e) {
+                throw new RuntimeException("Cannot load lambda wrapper " + name, e);
+            }
         }
     }
 

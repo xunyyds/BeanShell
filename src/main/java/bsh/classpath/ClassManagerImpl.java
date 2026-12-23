@@ -45,7 +45,6 @@ import bsh.ClassPathException;
 import bsh.Interpreter;  // for debug()
 import bsh.UtilEvalError;
 import bsh.classpath.BshClassPath.ClassSource;
-import bsh.classpath.BshClassPath.GeneratedClassSource;
 import bsh.classpath.BshClassPath.JarClassSource;
 
 /**
@@ -584,26 +583,6 @@ public class ClassManagerImpl extends BshClassManager
 
     public ClassLoader getBaseLoader() {
         return baseLoader;
-    }
-
-    /*
-        Impl Notes:
-        We add the bytecode source and the "reload" the class, which causes the
-        BshClassLoader to be initialized and create a DiscreteFilesClassLoader
-        for the bytecode.
-
-        @exception ClassPathException can be thrown by reloadClasses
-    */
-    @Override
-    public Class<?> defineClass( String name, byte [] code )
-    {
-        baseClassPath.setClassSource( name, new GeneratedClassSource( code ) );
-        try {
-             reloadClasses( new String [] { name } );
-        } catch ( ClassPathException e ) {
-            throw new bsh.InterpreterError("defineClass: "+e, e);
-        }
-        return classForName( name );
     }
 
     /**

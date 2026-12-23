@@ -29,6 +29,7 @@ package bsh;
 import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.stream.IntStream;
 
@@ -123,6 +124,10 @@ public class BshMethod implements Serializable, Cloneable, BshClassManager.Liste
 
         this.javaMethod = method;
         this.javaObject = object;
+    }
+
+    public BshMethod( Method method, Object object ) {
+        this( Invocable.get(method), object );
     }
 
     /** Cloneable clone method implementation, delegated to parent.
@@ -301,67 +306,64 @@ public class BshMethod implements Serializable, Cloneable, BshClassManager.Liste
 
     Object invoke(CallArguments arguments, Interpreter interpreter, CallStack callstack,
             Node callerInfo, boolean overrideNameSpace, NameSpace parentNameSpace) throws EvalError {
-        Object[] argValues = arguments.values;
-        Interpreter.debug("Bsh method invoke: ", this.name, " overrideNameSpace: ", overrideNameSpace);
-        if ( argValues != null )
-            for (int i=0; i<argValues.length; i++)
-                if ( argValues[i] == null )
-                    throw new InterpreterError("Null argument "
-                        + (i+1) + " to " + StringUtil.methodString(getName(),
-                            getParameterTypes(), getParameterNames())
-                        + ", expected Primitive.NULL. Please report this at"
-                        + " https://github.com/beanshell/beanshell/issues");
+        synchronized (interpreter) {
+            Object[] argValues = arguments.values;
+            Interpreter.debug("Bsh method invoke: ", this.name, " overrideNameSpace: ", overrideNameSpace);
+            if ( argValues != null )
+                for (int i=0; i<argValues.length; i++)
+                    if ( argValues[i] == null )
+                        throw new InterpreterError("Null argument "
+                            + (i+1) + " to " + StringUtil.methodString(getName(),
+                                getParameterTypes(), getParameterNames())
+                            + ", expected Primitive.NULL. Please report this at"
+                            + " https://github.com/beanshell/beanshell/issues");
 
-        if ( javaMethod != null )
-        {
-            try {
-                // Validate if can invoke this method
-                if (Reflect.isStatic(javaMethod))
-                    Interpreter.mainSecurityGuard.canInvokeStaticMethod(javaMethod.getDeclaringClass(), javaMethod.getName(), argValues);
-                else
-                    Interpreter.mainSecurityGuard.canInvokeMethod(javaObject, javaMethod.getName(), argValues);
-
-                return javaMethod.invokeWithArguments(javaObject, arguments);
-            } catch ( ReflectError e ) {
-                throw new EvalError(
-                    "Error invoking Java method: "+e, callerInfo, callstack );
-            } catch ( InvocationTargetException e2 ) {
-                throw new TargetError(
-                    "Exception invoking imported object method.",
-                    e2, callerInfo, callstack, true/*isNative*/ );
-            } catch (UtilEvalError e3) {
-                throw e3.toEvalError(callerInfo, callstack);
-            }
-        }
-
-        // is this a syncrhonized method?
-        if ( modifiers != null && modifiers.hasModifier("synchronized") )
-        {
-            // The lock is our declaring namespace's This reference
-            // (the method's 'super').  Or in the case of a class it's the
-            // class instance.
-            Object lock;
-            if ( declaringNameSpace.isClass )
+            if ( javaMethod != null )
             {
-                if ( declaringNameSpace.classInstance != null )
-                    lock = declaringNameSpace.classInstance;
-                else if ( declaringNameSpace.classStatic != null )
-                    lock = declaringNameSpace.classStatic;
-                else
-                    throw new InterpreterError(
-                        "Can't get class instance for synchronized method.");
+                try {
+                    if (Reflect.isStatic(javaMethod))
+                        Interpreter.mainSecurityGuard.canInvokeStaticMethod(javaMethod.getDeclaringClass(), javaMethod.getName(), argValues);
+                    else
+                        Interpreter.mainSecurityGuard.canInvokeMethod(javaObject, javaMethod.getName(), argValues);
+
+                    return javaMethod.invokeWithArguments(javaObject, arguments);
+                } catch ( ReflectError e ) {
+                    throw new EvalError(
+                        "Error invoking Java method: "+e, callerInfo, callstack );
+                } catch ( InvocationTargetException e2 ) {
+                    throw new TargetError(
+                        "Exception invoking imported object method.",
+                        e2, callerInfo, callstack, true/*isNative*/ );
+                } catch (UtilEvalError e3) {
+                    throw e3.toEvalError(callerInfo, callstack);
+                }
+            }
+
+            if ( modifiers != null && modifiers.hasModifier("synchronized") )
+            {
+                Object lock;
+                if ( declaringNameSpace.isClass )
+                {
+                    if ( declaringNameSpace.classInstance != null )
+                        lock = declaringNameSpace.classInstance;
+                    else if ( declaringNameSpace.classStatic != null )
+                        lock = declaringNameSpace.classStatic;
+                    else
+                        throw new InterpreterError(
+                            "Can't get class instance for synchronized method.");
+                } else
+                    lock = declaringNameSpace.getThis(interpreter);
+
+                synchronized( lock )
+                {
+                    return invokeImpl(
+                        argValues, interpreter, callstack,
+                        callerInfo, overrideNameSpace, parentNameSpace );
+                }
             } else
-                lock = declaringNameSpace.getThis(interpreter); // ???
-
-            synchronized( lock )
-            {
-                return invokeImpl(
-                    argValues, interpreter, callstack,
-                    callerInfo, overrideNameSpace, parentNameSpace );
-            }
-        } else
-            return invokeImpl( argValues, interpreter, callstack, callerInfo,
-                overrideNameSpace, parentNameSpace );
+                return invokeImpl( argValues, interpreter, callstack, callerInfo,
+                    overrideNameSpace, parentNameSpace );
+        }
     }
 
     private Object invokeImpl(

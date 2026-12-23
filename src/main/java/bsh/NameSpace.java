@@ -32,10 +32,13 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
+
+import bsh.classpath.BshLoaderManager;
 
 /** A namespace in which methods, variables, and imports (class names) live.
  * This is package public because it is used in the implementation of some bsh
@@ -67,21 +70,21 @@ public class NameSpace
     /** The parent. */
     private NameSpace parent;
     /** The variables. */
-    private Map<String, Variable> variables = new HashMap<>();
+    private Map<String, Variable> variables = new ConcurrentHashMap<>();
     /** The methods. */
-    private Map<String, List<BshMethod>> methods = new HashMap<>();
+    private Map<String, List<BshMethod>> methods = new ConcurrentHashMap<>();
     /** The imported classes. */
-    protected Map<String, String> importedClasses = new HashMap<>();
+    protected Map<String, String> importedClasses = new ConcurrentHashMap<>();
     /** The imported packages. */
-    private List<String> importedPackages = new ArrayList<>();
+    private List<String> importedPackages = new CopyOnWriteArrayList<>();
     /** The imported commands. */
-    private List<String> importedCommands = new ArrayList<>();
+    private List<String> importedCommands = new CopyOnWriteArrayList<>();
     /** The imported objects. */
-    private List<Object> importedObjects = new ArrayList<>();
+    private List<Object> importedObjects = new CopyOnWriteArrayList<>();
     /** The imported static. */
-    private List<Class<?>> importedStatic = new ArrayList<>();
+    private List<Class<?>> importedStatic = new CopyOnWriteArrayList<>();
     /** The name source listeners. */
-    private List<NameSource.Listener> nameSourceListeners = new ArrayList<>();
+    private List<NameSource.Listener> nameSourceListeners = new CopyOnWriteArrayList<>();
     /** The package name. */
     private String packageName;
     /** The class manager. */
@@ -90,7 +93,7 @@ public class NameSpace
     // See notes in getThis()
     private This thisReference;
     /** Name resolver objects. */
-    private Map<String, Name> names = new HashMap<>();
+    private Map<String, Name> names = new ConcurrentHashMap<>();
     /** The node associated with the creation of this namespace. This is used
      * support getInvocationLine() and getInvocationText(). */
     Node callerInfoNode;
@@ -112,7 +115,7 @@ public class NameSpace
      * getClass() (taking into account imports). Only unqualified class names
      * are cached here (those which might be imported). Qualified names are
      * always absolute and are cached by BshClassManager. */
-    private transient Map<String, Class<?>> classCache = new HashMap<>();
+    private transient Map<String, Class<?>> classCache = new ConcurrentHashMap<>();
     /** Held while a command script's top-level code runs. Process-wide so nested loads
      * across parent and child namespaces cannot deadlock each other. */
     private static final ReentrantLock commandLoadLock = new ReentrantLock();
@@ -784,10 +787,10 @@ public class NameSpace
      * @see Interpreter#eval(String) */
     public void setMethod(BshMethod method) {
         String name = method.getName();
-        if (!this.methods.containsKey(name))
-            this.methods.put(name, new ArrayList<BshMethod>(1));
-        this.methods.get(name).remove(method);
-        this.methods.get(name).add(0, method);
+        List<BshMethod> overloaded = this.methods.computeIfAbsent(name,
+                key -> new CopyOnWriteArrayList<>());
+        overloaded.remove(method);
+        overloaded.add(0, method);
     }
 
     /** Gets the method.
@@ -1050,6 +1053,9 @@ public class NameSpace
             return c;
         if (this.parent != null)
             return this.parent.getClass(name);
+        final Class<?> dexClass = BshLoaderManager.getClass(name);
+        if (dexClass != null)
+            return dexClass;
         return null;
     }
 
@@ -1236,7 +1242,7 @@ public class NameSpace
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
 
-        this.classCache = new HashMap<>();
+        this.classCache = new ConcurrentHashMap<>();
     }
     /** Invoke a method in this namespace with the specified args and
      * interpreter reference. No caller information or call stack is required.
@@ -1624,7 +1630,7 @@ public class NameSpace
         if (map == null) {
             return null;
         }
-        return new HashMap<K,V>(map);
+        return new ConcurrentHashMap<K,V>(map);
     }
 
 
