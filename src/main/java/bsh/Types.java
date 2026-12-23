@@ -26,6 +26,8 @@
 
 package bsh;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -37,22 +39,11 @@ import java.util.Map;
 import java.util.Map.Entry;
 
 /**
-    Static routines supporing type comparison and conversion in BeanShell.
-
- The following are notes on type comparison and conversion in BeanShell.
-
-
-*/
+ * Static routines supporing type comparison and conversion in BeanShell.
+ * <p>
+ * The following are notes on type comparison and conversion in BeanShell.
+ */
 class Types {
-
-    /** a uniquely typed Map.Entry which used solely for the purpose
-     * of building map expressions and identifiable as Types.MapEntry. */
-    static class MapEntry extends SimpleEntry<Object, Object> {
-        private static final long serialVersionUID = 1L;
-        public MapEntry(Object key, Object value) {
-            super(key, value);
-        }
-    }
 
     /*
         Type conversion identifiers.  An ASSIGNMENT allows conversions that would
@@ -60,11 +51,22 @@ class Types {
         types (as in an explicit Java cast) and things allowed only in variable and array
         declarations (e.g. byte b = 42;)
     */
-    static final int CAST=0, ASSIGNMENT=1;
-    /** The order of number types. */
+    static final int CAST = 0, ASSIGNMENT = 1;
+    static final int
+            JAVA_BASE_ASSIGNABLE = 1,
+            JAVA_BOX_TYPES_ASSIGABLE = 2,
+            JAVA_VARARGS_ASSIGNABLE = 3,
+            BSH_ASSIGNABLE = 4;
+    static final int
+            FIRST_ROUND_ASSIGNABLE = JAVA_BASE_ASSIGNABLE,
+            LAST_ROUND_ASSIGNABLE = BSH_ASSIGNABLE;
+    /**
+     * The order of number types.
+     */
     private static final Map<Class<?>, Integer> NUMBER_ORDER
-        = Collections.unmodifiableMap(new HashMap<Class<?>, Integer>() {
-            private static final long serialVersionUID = 1L;
+            = Collections.unmodifiableMap(new HashMap<Class<?>, Integer>() {
+        private static final long serialVersionUID = 1L;
+
         {
             put(Byte.TYPE, 0);
             put(Byte.class, 1);
@@ -84,158 +86,139 @@ class Types {
             put(BigDecimal.class, 15);
         }
     });
-
-    /** Helper class for type suffixes. */
-    public static class Suffix {
-        private static final Map<String, Class<?>> m
-            = Collections.unmodifiableMap(new HashMap<String, Class<?>>() {
-                private static final long serialVersionUID = 1L;
-            {
-                put("O", Byte.TYPE);
-                put("S", Short.TYPE);
-                put("I", Integer.TYPE);
-                put("L", Long.TYPE);
-                put("W", BigInteger.class);
-                put("w", BigDecimal.class);
-                put("d", Double.TYPE);
-                put("f", Float.TYPE);
-            }
-        });
-
-        private static String toUpperKey(Character key) {
-            return key.toString().toUpperCase();
-        }
-
-        private static String toLowerKey(Character key) {
-            return key.toString().toLowerCase();
-        }
-
-        public static boolean isIntegral(Character key) {
-            return m.containsKey(toUpperKey(key));
-        }
-        public static Class<?> getIntegralType(Character key) {
-            return m.get(toUpperKey(key));
-        }
-        public static boolean isFloatingPoint(Character key) {
-            return m.containsKey(toLowerKey(key));
-        }
-        public static Class<?> getFloatingPointType(Character key) {
-            return m.get(toLowerKey(key));
-        }
-    };
-
-    static final int
-        JAVA_BASE_ASSIGNABLE = 1,
-        JAVA_BOX_TYPES_ASSIGABLE = 2,
-        JAVA_VARARGS_ASSIGNABLE = 3,
-        BSH_ASSIGNABLE = 4;
-
-    static final int
-        FIRST_ROUND_ASSIGNABLE = JAVA_BASE_ASSIGNABLE,
-        LAST_ROUND_ASSIGNABLE = BSH_ASSIGNABLE;
-
     /**
-        Special value that indicates by identity that the result of a cast
-        operation was a valid cast.  This is used by castObject() and
-        castPrimitive() in the checkOnly mode of operation.  This value is a
-        Primitive type so that it can be returned by castPrimitive.
-    */
+     * Special value that indicates by identity that the result of a cast
+     * operation was a valid cast.  This is used by castObject() and
+     * castPrimitive() in the checkOnly mode of operation.  This value is a
+     * Primitive type so that it can be returned by castPrimitive.
+     */
     static Primitive VALID_CAST = new Primitive(1);
     static Primitive INVALID_CAST = new Primitive(-1);
 
-    /** Get the Java types of the arguments.
+    /**
+     * Get the Java types of the arguments.
+     *
      * @param args object array of argument values.
-     * @return class array of argument types. */
-    public static Class<?>[] getTypes( Object[] args )
-    {
-        if ( args == null )
+     * @return class array of argument types.
+     */
+    public static Class<?>[] getTypes(Object[] args) {
+        if (args == null)
             return Reflect.ZERO_TYPES;
 
-        Class<?>[] types = new Class[ args.length ];
+        Class<?>[] types = new Class[args.length];
 
-        for( int i=0; i < args.length; i++ )
+        for (int i = 0; i < args.length; i++)
             types[i] = getType(args[i]);
 
         return types;
     }
 
-    /** Find the type of an object.
+    /**
+     * Find the type of an object.
+     *
      * @param arg the object to query.
-     * @return null if arg null, getType if Primitive or getClass. */
-    public static Class<?> getType( Object arg ) {
+     * @return null if arg null, getType if Primitive or getClass.
+     */
+    public static Class<?> getType(Object arg) {
         return getType(arg, false);
     }
 
-    /** Determine type of primitives via JAVAs dynamic method lookup.
+    /**
+     * Determine type of primitives via JAVAs dynamic method lookup.
      * JAVA will choose the most appropriate overloaded method based
      * on paramater types and we return the corresponding primitive
      * type.
+     *
      * @param arg the primitive variable
-     * @return the primitive class of type */
-    public static Class<?> getType( boolean arg ) { return Boolean.TYPE; }
-    public static Class<?> getType( byte arg ) { return Byte.TYPE; }
-    public static Class<?> getType( char arg ) { return Character.TYPE; }
-    public static Class<?> getType( int arg ) { return Integer.TYPE; }
-    public static Class<?> getType( long arg ) { return Long.TYPE; }
-    public static Class<?> getType( short arg ) { return Short.TYPE; }
-    public static Class<?> getType( double arg ) { return Double.TYPE; }
-    public static Class<?> getType( float arg ) { return Float.TYPE; }
+     * @return the primitive class of type
+     */
+    public static Class<?> getType(boolean arg) {
+        return Boolean.TYPE;
+    }
 
-    /** Find the type of an object boxed or not.
-     * @param arg the object to query.
-     * @param boxed whether to get a primitive or boxed type.
-     * @return null if arg null, type of Primitive or getClass. */
-    public static Class<?> getType( Object arg, boolean boxed ) {
-        if ( null == arg || Primitive.NULL == arg )
-            return null;
-        if ( arg instanceof Primitive && !boxed )
-            return ((Primitive) arg).getType();
-       return Primitive.unwrap(arg).getClass();
+    public static Class<?> getType(byte arg) {
+        return Byte.TYPE;
+    }
+
+    public static Class<?> getType(char arg) {
+        return Character.TYPE;
+    }
+
+    public static Class<?> getType(int arg) {
+        return Integer.TYPE;
+    }
+
+    public static Class<?> getType(long arg) {
+        return Long.TYPE;
+    }
+
+    public static Class<?> getType(short arg) {
+        return Short.TYPE;
+    }
+
+    public static Class<?> getType(double arg) {
+        return Double.TYPE;
+    }
+
+    public static Class<?> getType(float arg) {
+        return Float.TYPE;
     }
 
     /**
-     Is the 'from' signature (argument types) assignable to the 'to'
-     signature (candidate method types)
-     This method handles the special case of null values in 'to' types
-     indicating a loose type and matching anything.
+     * Find the type of an object boxed or not.
+     *
+     * @param arg   the object to query.
+     * @param boxed whether to get a primitive or boxed type.
+     * @return null if arg null, type of Primitive or getClass.
      */
-    /* Should check for strict java here and limit to isJavaAssignable() */
-    static boolean isSignatureAssignable( Class<?>[] from, Class<?>[] to, int round )
-    {
-        if ( round != JAVA_VARARGS_ASSIGNABLE && from.length != to.length )
-            return false;
+    public static Class<?> getType(Object arg, boolean boxed) {
+        if (null == arg || Primitive.NULL == arg)
+            return null;
+        if (arg instanceof Primitive && !boxed)
+            return ((Primitive) arg).getType();
+        if (arg instanceof BshLambda)
+            return ((BshLambda) arg).dummyType;
+        return Primitive.unwrap(arg).getClass();
+    }
 
-        switch ( round )
-        {
+    static boolean isAssignable(Class<?> from, Class<?> to, int round) {
+        if (Types.isFunctionalInterface(to) && BshLambda.isAssignable(from, to, round)) return true;
+        switch (round) {
             case JAVA_BASE_ASSIGNABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isJavaBaseAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
+                return isJavaBaseAssignable(to, from);
             case JAVA_BOX_TYPES_ASSIGABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isJavaBoxTypesAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
-            case JAVA_VARARGS_ASSIGNABLE:
-                return false;
-                // return isSignatureVarargsAssignable( from, to );
+                return isJavaBoxTypesAssignable(to, from);
             case BSH_ASSIGNABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isBshAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
+                return isBshAssignable(to, from);
+            case JAVA_VARARGS_ASSIGNABLE:
+                return false; // return isSignatureVarargsAssignable( from, to );
             default:
                 throw new InterpreterError("bad case");
         }
     }
 
     /**
+     * Is the 'from' signature (argument types) assignable to the 'to'
+     * signature (candidate method types)
+     * This method handles the special case of null values in 'to' types
+     * indicating a loose type and matching anything.
+     */
+    /* Should check for strict java here and limit to isJavaAssignable() */
+    static boolean isSignatureAssignable(Class<?>[] from, Class<?>[] to, int round) {
+        if (round != JAVA_VARARGS_ASSIGNABLE && from.length != to.length)
+            return false;
+
+        for (int i = 0; i < from.length; i++)
+            if (!isAssignable(from[i], to[i], round))
+                return false;
+        return true;
+    }
+
+    /**
      * Are the two signatures exactly equal? This is checked for a special
      * case in overload resolution.
      */
-    static boolean areSignaturesEqual(Class<?>[] from, Class<?>[] to)
-    {
+    static boolean areSignaturesEqual(Class<?>[] from, Class<?>[] to) {
         if (from.length != to.length)
             return false;
 
@@ -246,74 +229,43 @@ class Types {
         return true;
     }
 
-    private static boolean isSignatureVarargsAssignable(
-        Class<?>[] from, Class<?>[] to )
-    {
-        if ( to.length == 0 || to.length > from.length + 1 )
-            return false;
-
-        int last = to.length - 1;
-        if ( to[last] == null || !to[last].isArray() )
-            return false;
-
-        if ( from.length == to.length
-                && from[last] != null
-                && from[last].isArray()
-                && !isJavaAssignable(to[last].getComponentType(),
-                        from[last].getComponentType()) )
-            return false;
-
-        if ( from.length >= to.length
-                && from[last] != null
-                && !from[last].isArray() )
-            for ( int i = last; i < from.length; i++ )
-                if ( !isJavaAssignable(to[last].getComponentType(), from[i]) )
-                    return false;
-
-        for ( int i = 0; i < last; i++ )
-            if ( !isJavaAssignable(to[i], from[i]) )
-                return false;
-
-        return true;
+    /**
+     * Test if a conversion of the rhsType type to the lhsType type is legal via
+     * standard Java assignment conversion rules (i.e. without a cast).
+     * The rules include Java 5 autoboxing/unboxing.
+     * <p/>
+     * <p>
+     * For Java primitive TYPE classes this method takes primitive promotion
+     * into account.  The ordinary Class.isAssignableFrom() does not take
+     * primitive promotion conversions into account.  Note that Java allows
+     * additional assignments without a cast in combination with variable
+     * declarations and array allocations.  Those are handled elsewhere
+     * (maybe should be here with a flag?)
+     * <p/>
+     * This class accepts a null rhsType type indicating that the rhsType was the
+     * value Primitive.NULL and allows it to be assigned to any reference lhsType
+     * type (non primitive).
+     * <p/>
+     * <p>
+     * Note that the getAssignableForm() method is the primary bsh method for
+     * checking assignability.  It adds additional bsh conversions, etc.
+     *
+     * @param lhsType assigning from rhsType to lhsType
+     * @param rhsType assigning from rhsType to lhsType
+     * @see #isBshAssignable(Class, Class)
+     */
+    static boolean isJavaAssignable(Class<?> lhsType, Class<?> rhsType) {
+        return isJavaBaseAssignable(lhsType, rhsType)
+                || isJavaBoxTypesAssignable(lhsType, rhsType);
     }
 
     /**
-        Test if a conversion of the rhsType type to the lhsType type is legal via
-     standard Java assignment conversion rules (i.e. without a cast).
-     The rules include Java 5 autoboxing/unboxing.
-        <p/>
-
-        For Java primitive TYPE classes this method takes primitive promotion
-        into account.  The ordinary Class.isAssignableFrom() does not take
-        primitive promotion conversions into account.  Note that Java allows
-        additional assignments without a cast in combination with variable
-        declarations and array allocations.  Those are handled elsewhere
-        (maybe should be here with a flag?)
-        <p/>
-        This class accepts a null rhsType type indicating that the rhsType was the
-        value Primitive.NULL and allows it to be assigned to any reference lhsType
-        type (non primitive).
-        <p/>
-
-        Note that the getAssignableForm() method is the primary bsh method for
-        checking assignability.  It adds additional bsh conversions, etc.
-
-        @see #isBshAssignable( Class, Class )
-        @param lhsType assigning from rhsType to lhsType
-        @param rhsType assigning from rhsType to lhsType
-    */
-    static boolean isJavaAssignable( Class<?> lhsType, Class<?> rhsType ) {
-        return isJavaBaseAssignable( lhsType, rhsType )
-            || isJavaBoxTypesAssignable( lhsType, rhsType );
-    }
-
-    /**
-        Is the assignment legal via original Java (up to version 1.4)
-        assignment rules, not including auto-boxing/unboxing.
-     @param rhsType may be null to indicate primitive null value
-    */
-    public static boolean isJavaBaseAssignable( Class<?> lhsType, Class<?> rhsType )
-    {
+     * Is the assignment legal via original Java (up to version 1.4)
+     * assignment rules, not including auto-boxing/unboxing.
+     *
+     * @param rhsType may be null to indicate primitive null value
+     */
+    public static boolean isJavaBaseAssignable(Class<?> lhsType, Class<?> rhsType) {
         /*
             Assignment to loose type, defer to bsh extensions
             Note: we could shortcut this here:
@@ -321,45 +273,47 @@ class Types {
             rather than forcing another round.  It's not strictly a Java issue,
             so does it belong here?
         */
-        if ( lhsType == null )
+        if (lhsType == null)
             return false;
 
         // null rhs type corresponds to type of Primitive.NULL assignable to any
         // object type but we give preference here to string types
-        if ( rhsType == null )
+        if (rhsType == null)
             return lhsType == String.class;
 
-        if ( lhsType.isPrimitive() && rhsType.isPrimitive() ) {
-            if ( lhsType == rhsType )
+        if (lhsType.isPrimitive() && rhsType.isPrimitive()) {
+            if (lhsType == rhsType)
                 return true;
+            // Neither byte nor short widens to the unsigned char type.
+            if (lhsType == Character.TYPE)
+                return false;
 
             // handle primitive widening conversions - JLS 5.1.2
-            if ( NUMBER_ORDER.containsKey(rhsType)
-                    && NUMBER_ORDER.containsKey(lhsType) )
+            if (NUMBER_ORDER.containsKey(rhsType)
+                    && NUMBER_ORDER.containsKey(lhsType))
                 return (NUMBER_ORDER.get(rhsType) < NUMBER_ORDER.get(lhsType));
         }
         // need to properly incorporate auto narrowing and widening this is just
         // a quick fix to auto wide for magic math methods
-        else if ((lhsType == BigInteger.class||lhsType == BigDecimal.class) && Types.isNumeric(rhsType))
+        else if ((lhsType == BigInteger.class || lhsType == BigDecimal.class) && Types.isNumeric(rhsType))
             return true;
-        else if ( lhsType.isAssignableFrom(rhsType) )
+        else if (lhsType.isAssignableFrom(rhsType))
             return true;
 
         return false;
     }
 
     /**
-        Determine if the type is assignable via Java boxing/unboxing rules.
-    */
+     * Determine if the type is assignable via Java boxing/unboxing rules.
+     */
     static boolean isJavaBoxTypesAssignable(
-        Class<?> lhsType, Class<?> rhsType )
-    {
+            Class<?> lhsType, Class<?> rhsType) {
         // Assignment to loose type... defer to bsh extensions
-        if ( lhsType == null )
+        if (lhsType == null)
             return false;
 
         // prim can be boxed and assigned to Object
-        if ( lhsType == Object.class )
+        if (lhsType == Object.class)
             return true;
 
         // null rhs type corresponds to type of Primitive.NULL
@@ -368,9 +322,9 @@ class Types {
             return !lhsType.isPrimitive() && !lhsType.isArray();
 
         // prim numeric type can be boxed and assigned to number
-        if ( lhsType == Number.class
-            && rhsType != Character.TYPE
-            && rhsType != Boolean.TYPE
+        if (lhsType == Number.class
+                && rhsType != Character.TYPE
+                && rhsType != Boolean.TYPE
         )
             return true;
 
@@ -378,73 +332,83 @@ class Types {
         // I don't know if this is faster than a flat list of 'if's like above.
         // wrapperMap maps both prim to wrapper and wrapper to prim types,
         // so this test is symmetric
-        if ( Primitive.wrapperMap.get( lhsType ) == rhsType )
+        if (Primitive.wrapperMap.get(lhsType) == rhsType)
             return true;
+        if (lhsType.isPrimitive() && Primitive.isWrapperType(rhsType))
+            return isJavaBaseAssignable(lhsType, Primitive.unboxType(rhsType));
 
         return isJavaBaseAssignable(lhsType, rhsType);
     }
 
     /**
-     Test if a type can be converted to another type via BeanShell
-     extended syntax rules (a superset of Java conversion rules).
+     * Test if a type can be converted to another type via BeanShell
+     * extended syntax rules (a superset of Java conversion rules).
      */
-    static boolean isBshAssignable( Class<?> toType, Class<?> fromType )
-    {
+    static boolean isBshAssignable(Class<?> toType, Class<?> fromType) {
         try {
             return castObject(
-                toType, fromType, null/*fromValue*/,
-                ASSIGNMENT, true/*checkOnly*/
+                    toType, fromType, null/*fromValue*/,
+                    ASSIGNMENT, true/*checkOnly*/
             ) == VALID_CAST;
-        } catch ( UtilEvalError e ) {
+        } catch (UtilEvalError e) {
             // This should not happen with checkOnly true
-            throw new InterpreterError("err in cast check: "+e, e);
+            throw new InterpreterError("err in cast check: " + e, e);
         }
     }
 
-    /** Find array element type for class.
+    /**
+     * Find array element type for class.
      * Roll back component type until class is not an array anymore.
+     *
      * @param arrType the class to inspect
-     * @return null if type is null or the class when class not array */
+     * @return null if type is null or the class when class not array
+     */
     public static Class<?> arrayElementType(Class<?> arrType) {
-        if ( null == arrType )
+        if (null == arrType)
             return null;
-        while ( arrType.isArray() )
+        while (arrType.isArray())
             arrType = arrType.getComponentType();
         return arrType;
     }
 
-    /** Find the number of array dimensions for class.
+    /**
+     * Find the number of array dimensions for class.
      * By counting the number of [ prefixing the class name.
+     *
      * @param arrType the class to inspect
-     * @return number of [ name prefixes */
+     * @return number of [ name prefixes
+     */
     public static int arrayDimensions(Class<?> arrType) {
-        if ( null == arrType || !arrType.isArray() )
+        if (null == arrType || !arrType.isArray())
             return 0;
         return arrType.getName().lastIndexOf('[') + 1;
     }
 
-    /** Find the common type between two classes.
-     * @param common most likely common class
+    /**
+     * Find the common type between two classes.
+     *
+     * @param common  most likely common class
      * @param compare class compared with
-     * @return the class representing the most common type. */
+     * @return the class representing the most common type.
+     */
     public static Class<?> getCommonType(Class<?> common, Class<?> compare) {
-        if ( null == common )
+        if (null == common)
             return compare;
-        if ( null == compare || common.isAssignableFrom(compare) )
+        if (null == compare || common.isAssignableFrom(compare))
             return common;
 
         // pick the largest number type based on NUMBER_ORDER definitions
-        if ( NUMBER_ORDER.containsKey(common)
-                && NUMBER_ORDER.containsKey(compare) )
-            if ( NUMBER_ORDER.get(common) >= NUMBER_ORDER.get(compare) )
+        if (NUMBER_ORDER.containsKey(common)
+                && NUMBER_ORDER.containsKey(compare))
+            if (NUMBER_ORDER.get(common) >= NUMBER_ORDER.get(compare))
                 return common;
             else
                 return compare;
 
         // find a common super class
         Class<?> supr = common;
-        while ( null != (supr = supr.getSuperclass()) && Object.class != supr )
-            if ( supr.isAssignableFrom(compare) )
+        while (null != (supr = supr.getSuperclass()) && Object.class != supr)
+            if (supr.isAssignableFrom(compare))
                 return supr;
 
         // common type can only be Object
@@ -452,128 +416,138 @@ class Types {
     }
 
     /**
-        Attempt to cast an object instance to a new type if possible via
-     BeanShell extended syntax rules.  These rules are always a superset of
-     Java conversion rules.  If you wish to impose context sensitive
-     conversion rules then you must test before calling this method.
-     <p/>
-
-        This method can handle fromValue Primitive types (representing
-        primitive casts) as well as fromValue object casts requiring interface
-        generation, etc.
-
-        @param toType the class type of the cast result, which may include
-        primitive types, e.g. Byte.TYPE
-
-        @param fromValue an Object or bsh.Primitive primitive value (including
-            Primitive.NULL or Primitive.VOID )
-
-        @see #isBshAssignable( Class, Class )
-    */
+     * Attempt to cast an object instance to a new type if possible via
+     * BeanShell extended syntax rules.  These rules are always a superset of
+     * Java conversion rules.  If you wish to impose context sensitive
+     * conversion rules then you must test before calling this method.
+     * <p/>
+     * <p>
+     * This method can handle fromValue Primitive types (representing
+     * primitive casts) as well as fromValue object casts requiring interface
+     * generation, etc.
+     *
+     * @param toType    the class type of the cast result, which may include
+     *                  primitive types, e.g. Byte.TYPE
+     * @param fromValue an Object or bsh.Primitive primitive value (including
+     *                  Primitive.NULL or Primitive.VOID )
+     * @see #isBshAssignable(Class, Class)
+     */
     public static Object castObject(
-        Object fromValue, Class<?> toType, int operation )
-        throws UtilEvalError
-    {
-        if ( fromValue == null ) {
-            if ( operation == Types.CAST )
-                if ( !isPrimitive(toType) && !Primitive.isWrapperType(toType) )
+            Object fromValue, Class<?> toType, int operation)
+            throws UtilEvalError {
+        if (fromValue == null) {
+            if (operation == Types.CAST)
+                if (!isPrimitive(toType) && !Primitive.isWrapperType(toType))
                     return Primitive.NULL;
                 else
                     return Primitive.getDefaultValue(toType);
 
             throw new InterpreterError(
                     "Cast error: null fromValue for toType: "
-                    + toType.getSimpleName());
+                            + toType.getSimpleName());
         }
 
         Class<?> fromType = getType(fromValue);
 
         return castObject(
-            toType, fromType, fromValue, operation, false/*checkonly*/ );
+                toType, fromType, fromValue, operation, false/*checkonly*/);
     }
 
     /**
-     Perform a type conversion or test if a type conversion is possible with
-     respect to BeanShell extended rules.  These rules are always a superset of
-     the Java language rules, so this method can also perform (but not test)
-     any Java language assignment or cast conversion.
-     <p/>
+     * Cast written explicitly in a script, or implied by a compound assignment.
+     * Internal CAST conversions also serve initializers and reflection, where
+     * silently truncating an out-of-range argument would lose information.
+     */
+    static Object explicitCast(Object value, Class<?> target) throws UtilEvalError {
+        Object raw = Primitive.unwrap(value);
+        if (Types.isNumeric(raw) && isJavaNumericType(target)) {
+            Number number = raw instanceof Character ? Integer.valueOf((Character) raw) : (Number) raw;
+            return Primitive.wrap(Primitive.castNumberStrictJava(target, number), target);
+        }
+        return castObject(value, target, CAST);
+    }
 
-     This method can perform the functionality of testing if an assignment
-     or cast is ultimately possible (with respect to BeanShell) as well as the
-     functionality of performing the necessary conversion of a value based
-     on the specified target type.  This combined functionality is done for
-     expediency and could be separated later.
-     <p/>
+    static boolean isJavaNumericType(Class<?> type) {
+        if (Primitive.isWrapperType(type))
+            type = Primitive.unboxType(type);
+        return type != null && type.isPrimitive() && type != Void.TYPE && type != Boolean.TYPE;
+    }
 
-     Other methods such as isJavaAssignable() should be used to determine the
-     suitability of an assignment in a fine grained or restrictive way based
-     on context before calling this method
-     <p/>
-
-     A CAST is stronger than an ASSIGNMENT operation in that it will attempt to
-     perform primtive operations that cast to a smaller type. e.g. (byte)myLong;
-     These are used in explicit primitive casts, primitive delclarations and
-     array declarations. I don't believe there are any object conversions which are
-     different between  ASSIGNMENT and CAST (e.g. scripted object to interface proxy
-     in bsh is done on assignment as well as cast).
-     <p/>
-
-     This method does not obey strictJava(), you must test first before
-     using this method if you care. (See #isJavaAssignable()).
-     <p/>
-
-        @param toType the class type of the cast result, which may include
-            primitive types, e.g. Byte.TYPE.  toType may be null to indicate a
-            loose type assignment (which matches any fromType).
-
-        @param fromType is the class type of the value to be cast including
-            java primitive TYPE classes for primitives.
-            If fromValue is (or would be) Primitive.NULL then fromType should be null.
-
-        @param fromValue an Object or bsh.Primitive primitive value (including
-            Primitive.NULL or Primitive.VOID )
-
-        @param checkOnly If checkOnly is true then fromValue must be null.
-            FromType is checked for the cast to toType...
-            If checkOnly is false then fromValue must be non-null
-            (Primitive.NULL is ok) and the actual cast is performed.
-
-        @throws UtilEvalError on invalid assignment (when operation is
-            assignment ).
-
-        @throws UtilTargetError wrapping ClassCastException on cast error
-            (when operation is cast)
-
-        @param operation is Types.CAST or Types.ASSIGNMENT
-
-        @see bsh.Primitive.getType()
-    */
+    /**
+     * Perform a type conversion or test if a type conversion is possible with
+     * respect to BeanShell extended rules.  These rules are always a superset of
+     * the Java language rules, so this method can also perform (but not test)
+     * any Java language assignment or cast conversion.
+     * <p/>
+     * <p>
+     * This method can perform the functionality of testing if an assignment
+     * or cast is ultimately possible (with respect to BeanShell) as well as the
+     * functionality of performing the necessary conversion of a value based
+     * on the specified target type.  This combined functionality is done for
+     * expediency and could be separated later.
+     * <p/>
+     * <p>
+     * Other methods such as isJavaAssignable() should be used to determine the
+     * suitability of an assignment in a fine grained or restrictive way based
+     * on context before calling this method
+     * <p/>
+     * <p>
+     * A CAST is stronger than an ASSIGNMENT operation in that it will attempt to
+     * perform primtive operations that cast to a smaller type. e.g. (byte)myLong;
+     * These are used in explicit primitive casts, primitive delclarations and
+     * array declarations. I don't believe there are any object conversions which are
+     * different between  ASSIGNMENT and CAST (e.g. scripted object to interface proxy
+     * in bsh is done on assignment as well as cast).
+     * <p/>
+     * <p>
+     * This method does not obey strictJava(), you must test first before
+     * using this method if you care. (See #isJavaAssignable()).
+     * <p/>
+     *
+     * @param toType    the class type of the cast result, which may include
+     *                  primitive types, e.g. Byte.TYPE.  toType may be null to indicate a
+     *                  loose type assignment (which matches any fromType).
+     * @param fromType  is the class type of the value to be cast including
+     *                  java primitive TYPE classes for primitives.
+     *                  If fromValue is (or would be) Primitive.NULL then fromType should be null.
+     * @param fromValue an Object or bsh.Primitive primitive value (including
+     *                  Primitive.NULL or Primitive.VOID )
+     * @param checkOnly If checkOnly is true then fromValue must be null.
+     *                  FromType is checked for the cast to toType...
+     *                  If checkOnly is false then fromValue must be non-null
+     *                  (Primitive.NULL is ok) and the actual cast is performed.
+     * @param operation is Types.CAST or Types.ASSIGNMENT
+     * @throws UtilEvalError   on invalid assignment (when operation is
+     *                         assignment ).
+     * @throws UtilTargetError wrapping ClassCastException on cast error
+     *                         (when operation is cast)
+     * @see bsh.Primitive.getType()
+     */
     /*
         Notes: This method is currently responsible for auto-boxing/unboxing
         conversions...  Where does that need to go?
     */
-    public static Object castObject( Class<?> toType, Class<?> fromType, Object fromValue,
-            int operation, boolean checkOnly ) throws UtilEvalError {
+    public static Object castObject(Class<?> toType, Class<?> fromType, Object fromValue,
+                                    int operation, boolean checkOnly) throws UtilEvalError {
         // assignment to loose type, void type, or exactly same type
-        if ( toType == null || arrayElementType(toType) == arrayElementType(fromType) )
+        if (toType == null || arrayElementType(toType) == arrayElementType(fromType))
             return checkOnly ? VALID_CAST :
-                fromValue;
+                    fromValue;
 
-        if ( null != fromType && fromType.isArray() )
-            if ( operation == Types.CAST
-                    || Collection.class.isAssignableFrom(toType) )
+        if (null != fromType && fromType.isArray())
+            if (operation == Types.CAST
+                    || Collection.class.isAssignableFrom(toType))
                 return checkOnly ? VALID_CAST : BshArray.castArray(
-                        toType, fromType, fromValue );
+                        toType, fromType, fromValue);
 
         // Casting to primitive type
-        if ( toType.isPrimitive() ) {
-            if ( fromType == Void.TYPE || fromType == null || fromType.isPrimitive() ) {
+        if (toType.isPrimitive()) {
+            if (fromType == Void.TYPE || fromType == null || fromType.isPrimitive()) {
                 if (!Primitive.class.isInstance(fromValue))
                     fromValue = Primitive.wrap(fromValue, fromType);
                 // Both primitives, do primitive cast
-                return Primitive.castPrimitive( toType, fromType, (Primitive) fromValue,
-                    checkOnly, operation );
+                return Primitive.castPrimitive(toType, fromType, (Primitive) fromValue,
+                        checkOnly, operation);
             } else {
                 if (((Types.isNumeric(fromType) || String.valueOf(fromValue).matches("[-+0-9.]*"))
                         && Types.isNumeric(toType)) || toType == Boolean.TYPE) {
@@ -582,10 +556,10 @@ class Types {
                         return VALID_CAST;
                     else
                         return Primitive.wrap(
-                            Primitive.castWrapper(toType, fromValue), toType);
+                                Primitive.castWrapper(toType, fromValue), toType);
                 } else {
                     // Cannot cast from arbitrary object to primitive
-                    if ( checkOnly )
+                    if (checkOnly)
                         return INVALID_CAST;
                     else
                         throw castError(toType, fromType, fromValue, operation);
@@ -596,17 +570,17 @@ class Types {
         // Else, casting to reference type
 
         // Casting from primitive or void (to reference type)
-        if ( fromType == Void.TYPE || fromType == null || fromType.isPrimitive() || toType == Boolean.class
+        if (fromType == Void.TYPE || fromType == null || fromType.isPrimitive() || toType == Boolean.class
                 || (String.valueOf(fromValue).matches("[-+0-9.]*") && Types.isNumeric(toType))) {
             // cast from primitive to wrapper type
-            if ( Primitive.isWrapperType( toType ) && fromType != Void.TYPE && fromType != null ) {
+            if (Primitive.isWrapperType(toType) && fromType != Void.TYPE && fromType != null) {
                 // primitive to wrapper type
                 return checkOnly ? VALID_CAST :
-                    Primitive.castWrapper(Primitive.unboxType(toType), fromValue);
+                        Primitive.castWrapper(Primitive.unboxType(toType), fromValue);
             }
 
             // Primitive (not null or void) to Object.class type
-            if ( toType == Object.class && fromType != Void.TYPE && fromType != null ) {
+            if (toType == Object.class && fromType != Void.TYPE && fromType != null) {
                 // box it
                 return checkOnly ? VALID_CAST : Primitive.unwrap(fromValue);
             }
@@ -615,51 +589,60 @@ class Types {
             // Allow Primitive.castToType() to handle it as well as cases of
             // Primitive.NULL and Primitive.VOID
             return Primitive.castPrimitive(
-                toType, fromType, (Primitive)fromValue, checkOnly, operation );
+                    toType, fromType, (Primitive) fromValue, checkOnly, operation);
+        }
+
+        // Casting a BshLambda to a normal usable lambda
+        if (Types.isFunctionalInterface(toType)) {
+            if (fromValue != null && fromValue.getClass().getName().contains("BshLambdaGenerated")) {
+                return fromValue;
+            } else if (fromValue instanceof BshLambda) {
+                return ((BshLambda) fromValue).convertTo(toType);
+            }
         }
 
         // If type already assignable no cast necessary
         // We do this last to allow various errors above to be caught.
         // e.g cast Primitive.Void to Object would pass this
         // returns class instance This for generated super types
-        if ( toType.isAssignableFrom( fromType ) )
+        if (toType.isAssignableFrom(fromType))
             return checkOnly ? VALID_CAST
-                : Reflect.isGeneratedClass(toType) && !Proxy.isProxyClass(fromType)
-                ? Reflect.getClassInstanceThis(fromValue, toType.getSimpleName())
-                : fromValue;
+                    : Reflect.isGeneratedClass(toType) && !Proxy.isProxyClass(fromType)
+                    ? Reflect.getClassInstanceThis(fromValue, toType.getSimpleName())
+                    : fromValue;
 
         // Allow This to pass as typed variable if classStatic is toType
         if (This.class.isInstance(fromValue)
-                && ((This)fromValue).getNameSpace().classStatic == toType)
+                && ((This) fromValue).getNameSpace().classStatic == toType)
             return checkOnly ? VALID_CAST : fromValue;
 
         // Can we use the proxy mechanism to cast a bsh.This to
         // the correct interface?
-        if ( toType.isInterface() && bsh.This.class.isAssignableFrom( fromType ) )
+        if (toType.isInterface() && bsh.This.class.isAssignableFrom(fromType))
             return checkOnly ? VALID_CAST :
-                ((bsh.This)fromValue).getInterface( toType );
+                    ((bsh.This) fromValue).getInterface(toType);
 
         // Both numeric wrapper types?
         // Try numeric style promotion wrapper cast
-        if ( Primitive.isWrapperType( toType )
-            && Primitive.isWrapperType( fromType ) )
+        if (Primitive.isWrapperType(toType)
+                && Primitive.isWrapperType(fromType))
             return checkOnly ? VALID_CAST :
-                Primitive.castWrapper( toType, fromValue );
+                    Primitive.castWrapper(toType, fromValue);
 
-        if ( checkOnly )
+        if (checkOnly)
             return INVALID_CAST;
         else
             throw castError(toType, fromType, fromValue, operation);
     }
 
     /**
-        Return a UtilEvalError or UtilTargetError wrapping a ClassCastException
-        describing an illegal assignment or illegal cast, respectively.
-    */
+     * Return a UtilEvalError or UtilTargetError wrapping a ClassCastException
+     * describing an illegal assignment or illegal cast, respectively.
+     */
     static UtilEvalError castError(Class<?> lhsType, Class<?> rhsType, Object value, int operation) {
         return castError(
-            StringUtil.typeString(lhsType),
-            StringUtil.typeString(rhsType), value, operation);
+                StringUtil.typeString(lhsType),
+                StringUtil.typeString(rhsType), value, operation);
     }
 
     static UtilEvalError castError(String lhs, String rhs, int operation) {
@@ -667,19 +650,22 @@ class Types {
     }
 
     static UtilEvalError castError(String lhs, String rhs, Object value, int operation) {
-        if ( operation == ASSIGNMENT )
-            return new UtilEvalError (
-                "Cannot assign " + rhs + (null == value ? "" : " with value \""+value+"\"") + " to "+ lhs );
+        if (operation == ASSIGNMENT)
+            return new UtilEvalError(
+                    "Cannot assign " + rhs + (null == value ? "" : " with value \"" + value + "\"") + " to " + lhs);
 
         Exception cce = new ClassCastException(
-            "Cannot cast " + rhs + (null == value ? "" : " with value \""+value+"\"") + " to " + lhs );
-        return new UtilTargetError( cce );
+                "Cannot cast " + rhs + (null == value ? "" : " with value \"" + value + "\"") + " to " + lhs);
+        return new UtilTargetError(cce);
     }
 
-    /** Return the baseName of an inner class.
+    /**
+     * Return the baseName of an inner class.
      * This should live in utilities somewhere.
+     *
      * @param className the class name to modify
-     * @return the name before $ of a class */
+     * @return the name before $ of a class
+     */
     public static String getBaseName(String className) {
         int i = className.lastIndexOf("$");
         if (i == -1)
@@ -688,90 +674,123 @@ class Types {
         return className.substring(i + 1);
     }
 
-    /** Consider BigInteger and BigDecimal as primitives.
+    /**
+     * Consider BigInteger and BigDecimal as primitives.
+     *
      * @param type the class type to inspect
-     * @return true if class isPrimitive, or BigInteger, or BigDecimal */
+     * @return true if class isPrimitive, or BigInteger, or BigDecimal
+     */
     public static boolean isPrimitive(Class<?> type) {
         return type.isPrimitive() || type == BigInteger.class || type == BigDecimal.class;
     }
 
-    /** Consider Character as a number type.
+    /**
+     * Consider Character as a number type.
+     *
      * @param value the value to inspect.
-     * @return true if value is a Number or a Character. */
+     * @return true if value is a Number or a Character.
+     */
     public static boolean isNumeric(Object value) {
         return value instanceof Number || value instanceof Character;
     }
 
-    /** Overload of isNumeric to evaluate if class is numeric.
+    /**
+     * Overload of isNumeric to evaluate if class is numeric.
+     *
      * @param type the class to inspect.
-     * @return true if type is a Number or a Character. */
+     * @return true if type is a Number or a Character.
+     */
     public static boolean isNumeric(Class<?> type) {
         return Number.class.isAssignableFrom(
-            type.isPrimitive() ? Primitive.boxType(type) : type)
-            || Character.class.isAssignableFrom(
+                type.isPrimitive() ? Primitive.boxType(type) : type)
+                || Character.class.isAssignableFrom(
                 type.isPrimitive() ? Primitive.boxType(type) : type);
     }
 
-    /** Consider Float, Double and BigDecimal as floating point types.
+    /**
+     * Consider Float, Double and BigDecimal as floating point types.
+     *
      * @param number the number to inspect
-     * @return true if number is a Float, or a Double, or a BigDecimal */
+     * @return true if number is a Float, or a Double, or a BigDecimal
+     */
     public static boolean isFloatingpoint(Object number) {
         return number instanceof Float || number instanceof Double
                 || number instanceof BigDecimal;
     }
 
-    /** Check if object is a Map type property type.
+    /**
+     * Check if object is a Map type property type.
+     *
      * @param obj to identify as a property type.
-     * @return true if object is a property type.*/
+     * @return true if object is a property type.
+     */
     public static boolean isPropertyTypeMap(Object obj) {
         return obj instanceof Map;
     }
 
-    /** Check if class is a Map type property type.
+    /**
+     * Check if class is a Map type property type.
+     *
      * @param clas to identify as a property type.
-     * @return true if class is a property type.*/
+     * @return true if class is a property type.
+     */
     public static boolean isPropertyTypeMap(Class<?> clas) {
         return Map.class.isAssignableFrom(clas);
     }
 
-    /** Check if object is an Entry type property type.
+    /**
+     * Check if object is an Entry type property type.
+     *
      * @param obj to identify as a property type.
-     * @return true if object is a property type.*/
+     * @return true if object is a property type.
+     */
     public static boolean isPropertyTypeEntry(Object obj) {
         return obj instanceof Entry;
     }
 
-    /** Check if class is an Entry type property type.
+    /**
+     * Check if class is an Entry type property type.
+     *
      * @param clas to identify as a property type.
-     * @return true if class is a property type.*/
+     * @return true if class is a property type.
+     */
     public static boolean isPropertyTypeEntry(Class<?> clas) {
         return Entry.class.isAssignableFrom(clas);
     }
 
-    /** Check if class is an Entry[] type property type.
+    /**
+     * Check if class is an Entry[] type property type.
+     *
      * @param clas to identify as a property type.
-     * @return true if class is a property type.*/
+     * @return true if class is a property type.
+     */
     public static boolean isPropertyTypeEntryList(Class<?> clas) {
         return clas.isArray()
                 && isPropertyTypeEntry(clas.getComponentType());
     }
 
-    /** Extended property types includes Map, Entry and Entry[].
+    /**
+     * Extended property types includes Map, Entry and Entry[].
+     *
      * @param clas to identify as a property type.
-     * @return true if class is a property type.*/
+     * @return true if class is a property type.
+     */
     public static boolean isPropertyType(Class<?> clas) {
         return isPropertyTypeMap(clas)
                 || isPropertyTypeEntry(clas)
                 || isPropertyTypeEntryList(clas);
     }
 
-    /** Collection types include Collection, Map or Entry.
+    /**
+     * Collection types include Collection, Map or Entry.
+     *
      * @param clas to identify as a property type.
-     * @return true if class is a collection type.*/
+     * @return true if class is a collection type.
+     */
     public static boolean isCollectionType(Class<?> clas) {
         return Collection.class.isAssignableFrom(clas)
-            || Map.class.isAssignableFrom(clas)
-            || Entry.class.isAssignableFrom(clas);
+                || Map.class.isAssignableFrom(clas)
+                || Entry.class.isAssignableFrom(clas);
     }
 
     /**
@@ -794,5 +813,94 @@ class Types {
         // Return a string like "int[]", "double[]", "double[][]", etc...
         Class<?> arrayType = clas.getComponentType();
         return prettyName(arrayType) + "[]";
+    }
+
+    // 辅助方法：判断是否为 Object 类的方法（toString, equals, hashCode）
+    public static boolean isObjectMethod(Method m) {
+        String name = m.getName();
+        int paramCount = m.getParameterCount();
+        if (paramCount == 0) return name.equals("hashCode") || name.equals("toString");
+        if (paramCount == 1)
+            return name.equals("equals") && m.getParameterTypes()[0] == Object.class;
+        return false;
+    }
+
+    // 放宽检查逻辑：只要符合 SAM (单抽象方法) 规范即可，不需要强制注解
+    public static boolean isFunctionalInterface(Class<?> clas) {
+        if (clas == null || !clas.isInterface()) return false;
+
+        // 如果有注解，直接认为是
+        if (clas.getAnnotation(FunctionalInterface.class) != null) return true;
+
+        // 如果没有注解，检查是否符合 SAM 规范
+        int abstractCount = 0;
+        for (Method m : clas.getMethods()) {
+            // 必须是抽象方法，且不是 java.lang.Object 的方法
+            if (Modifier.isAbstract(m.getModifiers())
+                    && !isObjectMethod(m)
+                    && !m.isBridge()
+                    && !m.isSynthetic()
+            ) {
+                abstractCount++;
+            }
+        }
+        return abstractCount == 1;
+    }
+
+    /**
+     * a uniquely typed Map.Entry which used solely for the purpose
+     * of building map expressions and identifiable as Types.MapEntry.
+     */
+    static class MapEntry extends SimpleEntry<Object, Object> {
+        private static final long serialVersionUID = 1L;
+
+        public MapEntry(Object key, Object value) {
+            super(key, value);
+        }
+    }
+
+    /**
+     * Helper class for type suffixes.
+     */
+    public static class Suffix {
+        private static final Map<String, Class<?>> m
+                = Collections.unmodifiableMap(new HashMap<String, Class<?>>() {
+            private static final long serialVersionUID = 1L;
+
+            {
+                put("O", Byte.TYPE);
+                put("S", Short.TYPE);
+                put("I", Integer.TYPE);
+                put("L", Long.TYPE);
+                put("W", BigInteger.class);
+                put("w", BigDecimal.class);
+                put("d", Double.TYPE);
+                put("f", Float.TYPE);
+            }
+        });
+
+        private static String toUpperKey(Character key) {
+            return String.valueOf(Character.toUpperCase(key));
+        }
+
+        private static String toLowerKey(Character key) {
+            return String.valueOf(Character.toLowerCase(key));
+        }
+
+        public static boolean isIntegral(Character key) {
+            return m.containsKey(toUpperKey(key));
+        }
+
+        public static Class<?> getIntegralType(Character key) {
+            return m.get(toUpperKey(key));
+        }
+
+        public static boolean isFloatingPoint(Character key) {
+            return m.containsKey(toLowerKey(key));
+        }
+
+        public static Class<?> getFloatingPointType(Character key) {
+            return m.get(toLowerKey(key));
+        }
     }
 }

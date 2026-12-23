@@ -25,13 +25,26 @@
  *****************************************************************************/
 
 
-
 package bsh;
 
 class BSHIfStatement extends SimpleNode {
     boolean isClosed;
 
-    BSHIfStatement(int id) { super(id); }
+    BSHIfStatement(int id) {
+        super(id);
+    }
+
+    public static boolean evaluateCondition(Node condExp, CallStack callstack,
+                                            Interpreter interpreter) throws EvalError {
+        Object obj = condExp.eval(callstack, interpreter);
+
+        if (obj == Primitive.VOID)
+            throw new EvalException("Condition evaluates to void type",
+                    condExp, callstack);
+
+        obj = Primitive.castWrapper(Boolean.TYPE, obj);
+        return ((Boolean) obj).booleanValue();
+    }
 
     public Object eval(CallStack callstack, Interpreter interpreter)
             throws EvalError {
@@ -49,17 +62,5 @@ class BSHIfStatement extends SimpleNode {
             return ret;
         else
             return Primitive.VOID;
-    }
-
-    public static boolean evaluateCondition( Node condExp, CallStack callstack,
-            Interpreter interpreter) throws EvalError {
-        Object obj = condExp.eval(callstack, interpreter);
-
-        if ( obj == Primitive.VOID )
-            throw new EvalException("Condition evaluates to void type",
-                condExp, callstack );
-
-        obj = Primitive.castWrapper(Boolean.TYPE, obj);
-        return ((Boolean) obj).booleanValue();
     }
 }

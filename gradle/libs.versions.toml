@@ -1,0 +1,11 @@
+[versions]
+agp = "9.5.3"
+dalvikDx = "16.0.1"
+junit = "4.13.2"
+
+[libraries]
+dalvik-dx = { module = "com.jakewharton.android.repackaged:dalvik-dx", version.ref = "dalvikDx" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }

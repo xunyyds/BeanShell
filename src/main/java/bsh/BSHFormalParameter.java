@@ -30,11 +30,10 @@ package bsh;
 import java.lang.reflect.Array;
 
 /**
-    A formal parameter declaration.
-    For loose variable declaration type is null.
-*/
-class BSHFormalParameter extends SimpleNode
-{
+ * A formal parameter declaration.
+ * For loose variable declaration type is null.
+ */
+class BSHFormalParameter extends SimpleNode {
     public static final Class UNTYPED = null;
     public String name;
     // unsafe caching of type here
@@ -43,27 +42,27 @@ class BSHFormalParameter extends SimpleNode
     boolean isVarArgs = false;
     int dimensions = 0;
 
-    BSHFormalParameter(int id) { super(id); }
+    BSHFormalParameter(int id) {
+        super(id);
+    }
 
     public String getTypeDescriptor(
-        CallStack callstack, Interpreter interpreter, String defaultPackage )
-    {
-        if ( jjtGetNumChildren() > 0 )
-            return (isVarArgs ? "[" : "") + ((BSHType)jjtGetChild(0)).getTypeDescriptor(
-                callstack, interpreter, defaultPackage );
+            CallStack callstack, Interpreter interpreter, String defaultPackage) {
+        if (jjtGetNumChildren() > 0)
+            return (isVarArgs ? "[" : "") + ((BSHType) jjtGetChild(0)).getTypeDescriptor(
+                    callstack, interpreter, defaultPackage);
         else
             // this will probably not get used
-            return  (isVarArgs ? "[" : "") +"Ljava/lang/Object;";  // Object type
+            return (isVarArgs ? "[" : "") + "Ljava/lang/Object;";  // Object type
     }
 
     /**
-        Evaluate the type.
-    */
-    public Object eval( CallStack callstack, Interpreter interpreter)
-        throws EvalError
-    {
-        if ( jjtGetNumChildren() > 0 )
-            type = ((BSHType)jjtGetChild(0)).getType( callstack, interpreter );
+     * Evaluate the type.
+     */
+    public Object eval(CallStack callstack, Interpreter interpreter)
+            throws EvalError {
+        if (jjtGetNumChildren() > 0)
+            type = ((BSHType) jjtGetChild(0)).getType(callstack, interpreter);
         else
             type = UNTYPED;
 

@@ -27,53 +27,47 @@
 
 package bsh;
 
-class BSHMethodDeclaration extends SimpleNode
-{
+class BSHMethodDeclaration extends SimpleNode {
     public String name;
 
     // Begin Child node structure evaluated by insureNodesParsed
-
+    public Modifiers modifiers = new Modifiers(Modifiers.METHOD);
     BSHReturnType returnTypeNode;
     BSHFormalParameters paramsNode;
     BSHBlock blockNode;
-    // index of the first throws clause child node
-    int firstThrowsClause;
 
     // End Child node structure evaluated by insureNodesParsed
-
-    public Modifiers modifiers = new Modifiers(Modifiers.METHOD);
-
+    // index of the first throws clause child node
+    int firstThrowsClause;
     // Unsafe caching of type here.
     Class<?> returnType;  // null (none), Void.TYPE, or a Class
     int numThrows = 0;
     boolean isVarArgs;
     private boolean isScriptedObject;
 
-    BSHMethodDeclaration(int id) { super(id); }
+    BSHMethodDeclaration(int id) {
+        super(id);
+    }
 
     /**
-        Set the returnTypeNode, paramsNode, and blockNode based on child
-        node structure.  No evaluation is done here.
-    */
-    synchronized void insureNodesParsed()
-    {
-        if ( paramsNode != null ) // there is always a paramsNode
+     * Set the returnTypeNode, paramsNode, and blockNode based on child
+     * node structure.  No evaluation is done here.
+     */
+    synchronized void insureNodesParsed() {
+        if (paramsNode != null) // there is always a paramsNode
             return;
 
         Object firstNode = jjtGetChild(0);
         firstThrowsClause = 1;
-        if ( firstNode instanceof BSHReturnType )
-        {
-            returnTypeNode = (BSHReturnType)firstNode;
-            paramsNode = (BSHFormalParameters)jjtGetChild(1);
-            if ( jjtGetNumChildren() > 2+numThrows )
-                blockNode = (BSHBlock)jjtGetChild(2+numThrows); // skip throws
+        if (firstNode instanceof BSHReturnType) {
+            returnTypeNode = (BSHReturnType) firstNode;
+            paramsNode = (BSHFormalParameters) jjtGetChild(1);
+            if (jjtGetNumChildren() > 2 + numThrows)
+                blockNode = (BSHBlock) jjtGetChild(2 + numThrows); // skip throws
             ++firstThrowsClause;
-        }
-        else
-        {
-            paramsNode = (BSHFormalParameters)jjtGetChild(0);
-            blockNode = (BSHBlock)jjtGetChild(1+numThrows); // skip throws
+        } else {
+            paramsNode = (BSHFormalParameters) jjtGetChild(0);
+            blockNode = (BSHBlock) jjtGetChild(1 + numThrows); // skip throws
         }
 
         if (null != blockNode && blockNode.jjtGetNumChildren() > 0) {
@@ -81,7 +75,7 @@ class BSHMethodDeclaration extends SimpleNode
             if (crnt instanceof BSHReturnStatement)
                 while (crnt.hasNext())
                     if ((crnt = crnt.next()) instanceof BSHAmbiguousName)
-                        isScriptedObject = ((BSHAmbiguousName)crnt).text.startsWith("this");
+                        isScriptedObject = ((BSHAmbiguousName) crnt).text.startsWith("this");
         }
 
         paramsNode.insureParsed();
@@ -89,28 +83,27 @@ class BSHMethodDeclaration extends SimpleNode
     }
 
     /**
-        Evaluate the return type node.
-        @return the type or null indicating loosely typed return
-    */
-    Class<?> evalReturnType( CallStack callstack, Interpreter interpreter )
-        throws EvalError
-    {
+     * Evaluate the return type node.
+     *
+     * @return the type or null indicating loosely typed return
+     */
+    Class<?> evalReturnType(CallStack callstack, Interpreter interpreter)
+            throws EvalError {
         insureNodesParsed();
-        if ( returnTypeNode != null )
-            return returnTypeNode.evalReturnType( callstack, interpreter );
+        if (returnTypeNode != null)
+            return returnTypeNode.evalReturnType(callstack, interpreter);
         else
             return null;
     }
 
     String getReturnTypeDescriptor(
-        CallStack callstack, Interpreter interpreter, String defaultPackage )
-    {
+            CallStack callstack, Interpreter interpreter, String defaultPackage) {
         insureNodesParsed();
-        if ( returnTypeNode == null )
+        if (returnTypeNode == null)
             return null;
         else
             return returnTypeNode.getTypeDescriptor(
-                callstack, interpreter, defaultPackage );
+                    callstack, interpreter, defaultPackage);
     }
 
     BSHReturnType getReturnTypeNode() {
@@ -119,14 +112,13 @@ class BSHMethodDeclaration extends SimpleNode
     }
 
     /**
-        Evaluate the declaration of the method.  That is, determine the
-        structure of the method and install it into the caller's namespace.
-    */
-    public Object eval( CallStack callstack, Interpreter interpreter )
-        throws EvalError
-    {
-        returnType = evalReturnType( callstack, interpreter );
-        evalNodes( callstack, interpreter );
+     * Evaluate the declaration of the method.  That is, determine the
+     * structure of the method and install it into the caller's namespace.
+     */
+    public Object eval(CallStack callstack, Interpreter interpreter)
+            throws EvalError {
+        returnType = evalReturnType(callstack, interpreter);
+        evalNodes(callstack, interpreter);
 
         // Install an *instance* of this method in the namespace.
         // See notes in BshMethod
@@ -136,7 +128,7 @@ class BSHMethodDeclaration extends SimpleNode
 // so that we can re-eval params, etc. when classloader changes
 // look into this
         NameSpace namespace = callstack.top();
-        BshMethod bshMethod = new BshMethod( this, namespace, modifiers, isScriptedObject );
+        BshMethod bshMethod = new BshMethod(this, namespace, modifiers, isScriptedObject);
         if (!namespace.isMethod && !namespace.isClass)
             interpreter.getClassManager().addListener(bshMethod);
         else if (namespace.isMethod && !paramsNode.isListener()) {
@@ -144,41 +136,39 @@ class BSHMethodDeclaration extends SimpleNode
             paramsNode.setListener(true);
         }
 
-        namespace.setMethod( bshMethod );
+        namespace.setMethod(bshMethod);
 
         return Primitive.VOID;
     }
 
-    private void evalNodes( CallStack callstack, Interpreter interpreter )
-        throws EvalError
-    {
+    private void evalNodes(CallStack callstack, Interpreter interpreter)
+            throws EvalError {
         insureNodesParsed();
 
         // validate that the throws names are class names
-        for(int i=firstThrowsClause; i<numThrows+firstThrowsClause; i++)
-            ((BSHAmbiguousName)jjtGetChild(i)).toClass(
-                callstack, interpreter );
+        for (int i = firstThrowsClause; i < numThrows + firstThrowsClause; i++)
+            ((BSHAmbiguousName) jjtGetChild(i)).toClass(
+                    callstack, interpreter);
 
-        paramsNode.eval( callstack, interpreter );
+        paramsNode.eval(callstack, interpreter);
 
         // if strictJava mode, check for loose parameters and return type
-        if ( interpreter.getStrictJava() )
-        {
-            for(int i=0; i<paramsNode.paramTypes.length; i++)
-                if ( paramsNode.paramTypes[i] == null )
+        if (interpreter.getStrictJava()) {
+            for (int i = 0; i < paramsNode.paramTypes.length; i++)
+                if (paramsNode.paramTypes[i] == null)
                     // Warning: Null callstack here.  Don't think we need
                     // a stack trace to indicate how we sourced the method.
                     throw new EvalException(
-                "(Strict Java Mode) Undeclared argument type, parameter: " +
-                    paramsNode.getParamNames()[i] + " in method: "
-                    + name, this, null );
+                            "(Strict Java Mode) Undeclared argument type, parameter: " +
+                                    paramsNode.getParamNames()[i] + " in method: "
+                                    + name, this, null);
 
-            if ( returnType == null )
+            if (returnType == null)
                 // Warning: Null callstack here.  Don't think we need
                 // a stack trace to indicate how we sourced the method.
                 throw new EvalException(
-                "(Strict Java Mode) Undeclared return type for method: "
-                    + name, this, null );
+                        "(Strict Java Mode) Undeclared return type for method: "
+                                + name, this, null);
         }
     }
 

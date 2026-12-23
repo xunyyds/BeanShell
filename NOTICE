@@ -2,3 +2,14 @@ BeanShell Scripting for Java
 Copyright 1997-2012 Patrick Niemeyer
 Licensed under the Apache License, Version 2.0.
 Granted to the Apache Software Foundation 2012
+
+--------------------------------------------------------------------------
+Modifications by the BeanShell maintainers (https://github.com/xunyyds/BeanShell), 2026.
+
+This repository is a fork of the BeanShell project. The source code has
+been refactored, reduced to the Android-relevant subset, and extended with
+Android-specific behaviour. The list of changes is described in README.md.
+The original copyright notices and license headers are retained unchanged.
+
+The refactoring and the initial change set originate from the QFun project
+(https://github.com/oneQAQone/QFun-it).
