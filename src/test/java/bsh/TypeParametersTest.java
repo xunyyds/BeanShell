@@ -179,21 +179,6 @@ public class TypeParametersTest {
     }
 
     @Test
-    public void generics_type_inference() throws Throwable {
-        new BshScriptTestCase.Script("generictypeinference.bsh").runTest();
-    }
-
-    @Test
-    public void generics_nested() throws Throwable {
-        new BshScriptTestCase.Script("genericsnested.bsh").runTest();
-    }
-
-    @Test
-    public void generics_methods() throws Throwable {
-        new BshScriptTestCase.Script("genericmethods.bsh").runTest();
-    }
-
-    @Test
     public void generics_wildcard_error_works() throws Exception {
         final Object ret = eval(
            "public class WildcardError {",

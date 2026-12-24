@@ -37,7 +37,6 @@ extensions.configure<LibraryExtension> {
 dependencies {
     implementation(libs.dalvik.dx)
     testImplementation(libs.junit)
-    testImplementation(libs.hamcrest.all)
 }
 
 val hasCentralCredentials = providers.environmentVariable("SONATYPE_USERNAME").isPresent

@@ -1,6 +1,6 @@
 package bsh.classpath;
 
-import java.nio.ByteBuffer;
+import java.lang.reflect.Field;
 
 import bsh.util.DexClassLoaderHelper;
 
@@ -10,9 +10,22 @@ public final class DexClassDefiner {
     private DexClassDefiner() {
     }
 
-    public static ByteBuffer toDex(String name, byte[] code) {
+    public static boolean isAndroidRuntime() {
         try {
-            return ByteBuffer.wrap(dexHelper.convertClassToDex(name, code));
+            Field sdk = Class.forName("android.os.Build$VERSION").getField("SDK_INT");
+            return sdk.getInt(null) > 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static byte[] defineBytes(String name, byte[] code) {
+        return isAndroidRuntime() ? toDex(name, code) : code;
+    }
+
+    public static synchronized byte[] toDex(String name, byte[] code) {
+        try {
+            return dexHelper.convertClassToDex(name, code);
         } catch (Exception e) {
             throw new RuntimeException("Failed to convert class " + name + " to DEX", e);
         }

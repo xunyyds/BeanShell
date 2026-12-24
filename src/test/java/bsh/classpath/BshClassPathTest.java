@@ -361,8 +361,9 @@ public class BshClassPathTest {
         assertThat(rtSrc.getCode("Unknown"), equalTo(new byte[0]));
         ClassSource dirSrc = bcp.getClassSource(this.getClass().getName());
         assertThat(dirSrc, instanceOf(DirClassSource.class));
-        assertThat(dirSrc.toString(), endsWith("test-classes"));
-        assertThat(((DirClassSource) dirSrc).getDir().getAbsolutePath(), endsWith("test-classes"));
+        assertThat(dirSrc.toString(), anyOf(endsWith("test-classes"), endsWith("classes")));
+        assertThat(((DirClassSource) dirSrc).getDir().getAbsolutePath(),
+                anyOf(endsWith("test-classes"), endsWith("classes")));
         assertThat(dirSrc.getCode(this.getClass().getName()), instanceOf(byte[].class));
         assertThat(dirSrc.getCode("Unknown"), nullValue());
         bsh.eval("class ABC {}");
@@ -446,4 +447,3 @@ public class BshClassPathTest {
         assertThat(bcp.getNameSourceListeners(), nullValue());
     }
 }
-

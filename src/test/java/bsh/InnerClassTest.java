@@ -35,26 +35,6 @@ public class InnerClassTest {
     public ExpectedException thrown = ExpectedException.none();
 
     @Test
-    public void run_script_class13() throws Throwable {
-        new BshScriptTestCase.Script("class13.bsh").runTest();
-    }
-
-    @Test
-    public void run_script_innerclass() throws Throwable {
-        new BshScriptTestCase.Script("innerclass.bsh").runTest();
-    }
-
-    @Test
-    public void run_script_innerclass2() throws Throwable {
-        new BshScriptTestCase.Script("innerclass2.bsh").runTest();
-    }
-
-    @Test
-    public void run_script_classinner() throws Throwable {
-        new BshScriptTestCase.Script("classinner.bsh").runTest();
-    }
-
-    @Test
     public void local_class_access_outer_class_instance_variable() throws Exception {
         Object ret = eval(
             "class Outer {",

@@ -48,7 +48,6 @@ import bsh.org.objectweb.asm.ClassWriter;
 import bsh.org.objectweb.asm.MethodVisitor;
 import bsh.org.objectweb.asm.Opcodes;
 import bsh.org.objectweb.asm.Type;
-import dalvik.system.InMemoryDexClassLoader;
 
 /**
     The runtime value of a lambda expression. Opaque until coerced to a
@@ -134,7 +133,7 @@ public class BshLambda implements Serializable {
                 cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
                     name.replace('.', '/'), null, "java/lang/Object", null);
                 cw.visitEnd();
-                return new MarkerLoader(wanted, DexClassDefiner.toDex(name, cw.toByteArray()), name);
+                return new MarkerLoader(wanted, DexClassDefiner.defineBytes(name, cw.toByteArray()), name);
             });
         Class<?> defined = loader.definedType;
         synchronized (MARKERS) {
@@ -149,18 +148,14 @@ public class BshLambda implements Serializable {
 
     // Parented on bsh's own loader, so bsh code may call getClassLoader() on a
     // marker without a permission check.
-    private static final class MarkerLoader extends InMemoryDexClassLoader {
+    private static final class MarkerLoader extends ClassLoader {
         final LambdaDescriptor descriptor;
         final Class<?> definedType;
 
-        MarkerLoader(LambdaDescriptor descriptor, ByteBuffer dex, String name) {
-            super(new ByteBuffer[] { dex }, BshLambda.class.getClassLoader());
+        MarkerLoader(LambdaDescriptor descriptor, byte[] code, String name) {
+            super(BshLambda.class.getClassLoader());
             this.descriptor = descriptor;
-            try {
-                this.definedType = loadClass(name);
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("Cannot load lambda marker " + name, e);
-            }
+            this.definedType = defineClass(name, code, 0, code.length);
         }
     }
 
@@ -805,11 +800,12 @@ public class BshLambda implements Serializable {
         }
     }
 
-    private static final class WrapperLoader extends InMemoryDexClassLoader {
+    private static final class WrapperLoader extends ClassLoader {
+        private final Class<?> functionalInterface;
+
         WrapperLoader(ClassLoader interfaceLoader, String name, Class<?> functionalInterface) {
-            super(new ByteBuffer[] { DexClassDefiner.toDex(name,
-                WrapperGenerator.generateBytes(name.replace('.', '/'), functionalInterface)) },
-                interfaceLoader);
+            super(interfaceLoader);
+            this.functionalInterface = functionalInterface;
         }
 
         @Override
@@ -822,11 +818,9 @@ public class BshLambda implements Serializable {
         }
 
         Class<?> define(String name) {
-            try {
-                return loadClass(name);
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("Cannot load lambda wrapper " + name, e);
-            }
+            byte[] dex = DexClassDefiner.defineBytes(name,
+                WrapperGenerator.generateBytes(name.replace('.', '/'), functionalInterface));
+            return defineClass(name, dex, 0, dex.length);
         }
     }
 

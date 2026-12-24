@@ -1,5 +1,6 @@
 package bsh.classpath;
 
+import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -14,8 +15,14 @@ public class BshScriptClassLoader extends ClassLoader {
 
     public Class<?> addClass(String name, byte[] code) {
         try {
-            ClassLoader dexLoader = new InMemoryDexClassLoader(DexClassDefiner.toDex(name, code), this);
-            Class<?> clazz = dexLoader.loadClass(name);
+            byte[] bytes = DexClassDefiner.defineBytes(name, code);
+            Class<?> clazz;
+            if (DexClassDefiner.isAndroidRuntime()) {
+                ClassLoader dexLoader = new InMemoryDexClassLoader(ByteBuffer.wrap(bytes), this);
+                clazz = dexLoader.loadClass(name);
+            } else {
+                clazz = defineClass(name, bytes, 0, bytes.length);
+            }
             scriptClassCache.put(name, clazz);
             return clazz;
         } catch (Exception e) {

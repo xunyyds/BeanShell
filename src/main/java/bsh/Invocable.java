@@ -85,7 +85,7 @@ public abstract class Invocable implements Member {
                 && member.getDeclaringClass() != Class.class)
             try {
                 member.setAccessible(true);
-            } catch (Throwable ignored) {
+            } catch (RuntimeException ignored) {
             }
     }
 

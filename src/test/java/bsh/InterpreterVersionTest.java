@@ -21,6 +21,7 @@
 package bsh;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 
 import java.io.File;
@@ -59,11 +60,16 @@ public class InterpreterVersionTest {
             jar.closeEntry();
         }
 
-        URL beanShell = Interpreter.class.getProtectionDomain().getCodeSource().getLocation();
+        URL classesDir = Interpreter.class.getProtectionDomain().getCodeSource().getLocation();
+        URL versionResource = Interpreter.class.getClassLoader().getResource("bsh/version.properties");
+        assertNotNull(versionResource);
+        String versionSpec = versionResource.toString();
+        URL resourceDir = new URL(versionSpec.substring(0,
+                versionSpec.length() - "bsh/version.properties".length()));
         // Put the unrelated resource first, and prevent delegation to an
         // Interpreter already initialized by the test runner's classloader.
         try (URLClassLoader loader = new URLClassLoader(
-                new URL[] { unrelatedJar.toURI().toURL(), beanShell },
+                new URL[] { unrelatedJar.toURI().toURL(), classesDir, resourceDir },
                 Interpreter.class.getClassLoader().getParent())) {
             try {
                 Class<?> interpreter = Class.forName("bsh.Interpreter", true, loader);

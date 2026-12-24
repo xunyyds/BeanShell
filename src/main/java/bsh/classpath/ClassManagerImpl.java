@@ -45,6 +45,7 @@ import bsh.ClassPathException;
 import bsh.Interpreter;  // for debug()
 import bsh.UtilEvalError;
 import bsh.classpath.BshClassPath.ClassSource;
+import bsh.classpath.BshClassPath.GeneratedClassSource;
 import bsh.classpath.BshClassPath.JarClassSource;
 
 /**
@@ -131,6 +132,7 @@ public class ClassManagerImpl extends BshClassManager
         The baseLoader is initially null meaning no class loader is used.
     */
     private BshClassLoader baseLoader;
+    private volatile BshScriptClassLoader scriptClassLoader;
 
     /**
         Map by classname of loaders to use for reloaded classes
@@ -179,6 +181,13 @@ public class ClassManagerImpl extends BshClassManager
         Class<?> c = absoluteClassCache.get(name);
         if (c != null )
             return c;
+
+        BshScriptClassLoader scriptLoader = scriptClassLoader;
+        if ( scriptLoader != null ) {
+            c = scriptLoader.findScriptClass(name);
+            if ( c != null )
+                return c;
+        }
 
         // check negative cache
         if ( absoluteNonClasses.contains(name) ) {
@@ -407,6 +416,40 @@ public class ClassManagerImpl extends BshClassManager
         baseLoader = new BshClassLoader( this, baseClassPath );
     }
 
+    private BshScriptClassLoader getScriptClassLoader() {
+        BshScriptClassLoader loader = scriptClassLoader;
+        if ( loader == null ) {
+            synchronized (this) {
+                loader = scriptClassLoader;
+                if ( loader == null ) {
+                    if ( baseLoader == null )
+                        initBaseLoader();
+                    loader = new BshScriptClassLoader(baseLoader);
+                    scriptClassLoader = loader;
+                }
+            }
+        }
+        return loader;
+    }
+
+    @Override
+    public Class<?> defineClass( String name, byte [] code )
+    {
+        baseClassPath.setClassSource( name, new GeneratedClassSource( code ) );
+        if ( !DexClassDefiner.isAndroidRuntime() ) {
+            try {
+                reloadClasses( new String [] { name } );
+            } catch ( ClassPathException e ) {
+                throw new bsh.InterpreterError("defineClass: "+e, e);
+            }
+            return classForName( name );
+        }
+        clearCaches();
+        Class<?> clazz = getScriptClassLoader().addClass( name, code );
+        cacheClassInfo( name, clazz );
+        return clazz;
+    }
+
     // class reloading
 
     /**
@@ -599,6 +642,7 @@ public class ClassManagerImpl extends BshClassManager
         // shared by every interpreter in the JVM, so clearing it here would
         // empty it on each ClassManagerImpl construction.
         absoluteNonClasses.clear();
+        scriptClassLoader = null;
         List<WeakReference<Listener>> toRemove = new ArrayList<>(); // safely remove
         for (WeakReference<Listener> wr : listeners) {
             Listener l = wr.get();

@@ -45,7 +45,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import bsh.classpath.BshScriptClassLoader;
 import bsh.util.ValueReferenceMap;
 
 import static bsh.Reflect.isPublic;
@@ -358,7 +357,6 @@ public class BshClassManager {
         An external classloader supplied by the setClassLoader() command.
     */
     protected ClassLoader externalClassLoader;
-    protected volatile BshScriptClassLoader scriptClassLoader;
 
     /**
         Global cache for things we know are classes.
@@ -730,12 +728,6 @@ public class BshClassManager {
             throws ClassNotFoundException {
         Class<?> c = null;
 
-        BshScriptClassLoader loader = scriptClassLoader;
-        if ( loader != null )
-            c = loader.findScriptClass( name );
-        if ( c != null )
-            return c;
-
         if ( externalClassLoader != null )
             c = externalClassLoader.loadClass( name );
         else // without initializing the class, which happens at first use
@@ -958,24 +950,8 @@ public class BshClassManager {
         reloading of the generated classes.
     */
     public Class<?> defineClass( String name, byte [] code ) {
-        BshScriptClassLoader loader = scriptClassLoader;
-        if ( loader == null ) {
-            synchronized (this) {
-                loader = scriptClassLoader;
-                if ( loader == null ) {
-                    ClassLoader parent = externalClassLoader;
-                    if ( parent == null )
-                        parent = Thread.currentThread().getContextClassLoader();
-                    if ( parent == null )
-                        parent = this.getClass().getClassLoader();
-                    loader = new BshScriptClassLoader(parent);
-                    scriptClassLoader = loader;
-                }
-            }
-        }
-        Class<?> clas = loader.addClass(name, code);
-        cacheClassInfo(name, clas);
-        return clas;
+        throw new InterpreterError("Can't create class ("+name
+            +") without class manager package.");
     }
 
     protected void classLoaderChanged() { }

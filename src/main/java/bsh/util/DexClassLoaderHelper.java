@@ -16,6 +16,10 @@ public class DexClassLoaderHelper {
     private final DxContext dxContext = new DxContext();
     private final CfOptions cfOptions = new CfOptions();
 
+    public DexClassLoaderHelper() {
+        dexOptions.minSdkVersion = 26;
+    }
+
     public byte[] convertClassToDex(String name, byte[] classCode) throws IOException {
         String classFilePath = String.format("%s.class", name.replace('.', '/'));
         try (ByteArrayOutputStream byteStream = new ByteArrayOutputStream()) {
