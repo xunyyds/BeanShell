@@ -4,7 +4,7 @@ BeanShell 的 Android library fork，为 Android 环境提供 Java 脚本解释�
 
 ## 快速开始
 
-通过 JitPack 引入（当前最新版本 `1.0.2`）：
+通过 JitPack 引入，版本号见仓库 [Releases](https://github.com/xunyyds/BeanShell/releases) 或 [Tags](https://github.com/xunyyds/BeanShell/tags)：
 
 在项目 `settings.gradle.kts` 中添加 JitPack 仓库：
 
@@ -18,11 +18,11 @@ dependencyResolutionManagement {
 }
 ```
 
-在模块 `build.gradle.kts` 中添加依赖：
+在模块 `build.gradle.kts` 中添加依赖（将 `<version>` 替换为对应版本号）：
 
 ```kotlin
 dependencies {
-    implementation("com.github.xunyyds:BeanShell:1.0.2")
+    implementation("com.github.xunyyds:BeanShell:<version>")
 }
 ```
 
