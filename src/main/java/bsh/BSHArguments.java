@@ -60,9 +60,10 @@ class BSHArguments extends SimpleNode
         // Evaluate each child once, keeping null's declared type beside its value.
         Class<?>[] types = new Class<?>[jjtGetNumChildren()];
         Object[] args = new Object[jjtGetNumChildren()];
+        CallArguments.Result result = new CallArguments.Result();
         for(int i = 0; i < args.length; i++)
         {
-            CallArguments.Result result = new CallArguments.Result();
+            result.type = null;
             args[i] = CallArguments.eval(jjtGetChild(i), callstack, interpreter, result);
             types[i] = args[i] == Primitive.NULL || args[i] == null
                     ? result.type : Types.getArgumentType(args[i]);
@@ -74,4 +75,3 @@ class BSHArguments extends SimpleNode
         return new CallArguments(args, types);
     }
 }
-

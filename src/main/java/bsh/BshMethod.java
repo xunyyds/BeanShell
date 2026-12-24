@@ -522,11 +522,8 @@ public class BshMethod implements Serializable, Cloneable, BshClassManager.Liste
 
         // Invoke the block, overriding namespace with localNameSpace
         Object ret = null;
-        CallStack returnStack = null;
         try {
             ret = methodBody.eval(callstack, interpreter, true/*override*/ );
-            // save the callstack including the called method, just for error mess
-            returnStack = callstack.copy();
         } finally {
             // Get back to caller namespace
             if ( !overrideNameSpace )
@@ -543,13 +540,13 @@ public class BshMethod implements Serializable, Cloneable, BshClassManager.Liste
             else
                 // retControl.returnPoint is the Node of the return statement
                 throw new EvalException("'continue' or 'break' in method body",
-                    retControl.returnPoint, returnStack );
+                    retControl.returnPoint, errorCallStack(callstack, localNameSpace) );
 
             // Check for explicit return of value from void method type.
             // retControl.returnPoint is the Node of the return statement
             if ( returnType == Void.TYPE && ret != Primitive.VOID )
                 throw new EvalException( "Cannot return value from void method",
-                retControl.returnPoint, returnStack);
+                retControl.returnPoint, errorCallStack(callstack, localNameSpace));
         }
 
         if ( returnType != null ) {
@@ -580,6 +577,13 @@ public class BshMethod implements Serializable, Cloneable, BshClassManager.Liste
         }
 
         return ret;
+    }
+
+    private static CallStack errorCallStack(CallStack callstack, NameSpace localNameSpace) {
+        CallStack copy = callstack.copy();
+        if ( localNameSpace != null && (copy.depth() == 0 || copy.top() != localNameSpace) )
+            copy.push(localNameSpace);
+        return copy;
     }
 
     public boolean hasModifier( String name ) {

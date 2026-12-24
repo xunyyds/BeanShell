@@ -54,8 +54,9 @@ public abstract class Invocable implements Member {
         return new FieldAccess(f);
     }
 
-    private MethodHandle handle = null;
-    private MethodHandle spreadHandle = null;
+    private volatile MethodHandle handle = null;
+    private volatile MethodHandle spreadHandle = null;
+    private volatile MethodHandle fixedArityHandle = null;
     private final boolean isStatic, isSynthetic;
 ;
     private final String toString;
@@ -140,27 +141,50 @@ public abstract class Invocable implements Member {
 
     /** Enables lazy initialize of MethodHandle lookup only once with reuse. */
     public MethodHandle getMethodHandle() {
-        if (null == handle)
-            handle = lookup(null);
+        MethodHandle mh = handle;
+        if (null == mh) {
+            synchronized (handleLock) {
+                mh = handle;
+                if (null == mh) {
+                    mh = lookup(null);
+                    handle = mh;
+                }
+            }
+        }
+        return mh;
+    }
+
+    protected final MethodHandle peekMethodHandle() {
         return handle;
     }
 
-    /** Resolve the MethodHandle under handleLock -- see invokeTarget()
-     * below for why the invocation itself must not hold this lock. */
-    private MethodHandle resolveMethodHandle() {
-        synchronized (handleLock) {
-            return getMethodHandle();
+    private MethodHandle resolveSpreadHandle() {
+        MethodHandle mh = spreadHandle;
+        if (null == mh) {
+            synchronized (handleLock) {
+                mh = spreadHandle;
+                if (null == mh) {
+                    MethodHandle base = getMethodHandle();
+                    mh = base.asSpreader(Object[].class, base.type().parameterCount());
+                    spreadHandle = mh;
+                }
+            }
         }
+        return mh;
     }
 
-    private MethodHandle resolveSpreadHandle() {
-        synchronized (handleLock) {
-            if (null == spreadHandle) {
-                MethodHandle mh = getMethodHandle();
-                spreadHandle = mh.asSpreader(Object[].class, mh.type().parameterCount());
+    private MethodHandle resolveFixedArityHandle() {
+        MethodHandle mh = fixedArityHandle;
+        if (null == mh) {
+            synchronized (handleLock) {
+                mh = fixedArityHandle;
+                if (null == mh) {
+                    mh = getMethodHandle().asFixedArity();
+                    fixedArityHandle = mh;
+                }
             }
-            return spreadHandle;
         }
+        return mh;
     }
 
     /** Retrieve a method type from return type a parameter type signatures.
@@ -241,20 +265,38 @@ public abstract class Invocable implements Member {
     private Object invokeTarget(Object base, Object[] pars, boolean fixedArity)
             throws Throwable {
         Reflect.logInvokeMethod("Invoking method (entry): ", this, pars);
+        if (this instanceof MethodInvocable && !isVarArgs()) {
+            int count = getParameterCount();
+            if (0 == count && pars.length == 0)
+                return isStatic() ? getMethodHandle().invoke()
+                        : getMethodHandle().invoke(base);
+            if (count > 0 && pars.length == count) {
+                int offset = 0;
+                Object[] args = new Object[isStatic() ? count : count + 1];
+                if (!isStatic())
+                    args[offset++] = base;
+                Class<?>[] parameterTypes = getParameterTypes();
+                for (int i = 0; i < pars.length; i++)
+                    args[i + offset] = coerceToType(pars[i], parameterTypes[i]);
+                if (Interpreter.DEBUG.get())
+                    Reflect.logInvokeMethod("Invoking method (after): ", this, args);
+                return resolveSpreadHandle().invoke(args);
+            }
+        }
         ParameterType pt = collectParamaters(base, pars, fixedArity);
         List<Object> params = pt.params;
         Reflect.logInvokeMethod("Invoking method (after): ", this, params);
         if (getParameterCount() > 0) {
             if (!isVarArgs())
                 return resolveSpreadHandle().invoke(params.toArray());
-            MethodHandle mh = resolveMethodHandle();
+            MethodHandle mh = getMethodHandle();
             if (pt.isFixedArity)
-                mh = mh.asFixedArity();
+                mh = resolveFixedArityHandle();
             return mh.invokeWithArguments(params);
         }
         if (isStatic() || this instanceof ConstructorInvocable)
-            return resolveMethodHandle().invoke();
-        return resolveMethodHandle().invoke(params.get(0));
+            return getMethodHandle().invoke();
+        return getMethodHandle().invoke(params.get(0));
     }
 
     /** Abstraction to cleanly apply the primitive result wrapping.
@@ -599,8 +641,9 @@ class MethodInvocable extends ExecutingInvocable {
 class FieldAccess extends Invocable {
     private Field field;
     private final Class<?> type;
-    private MethodHandle setter;
+    private volatile MethodHandle setter;
     private boolean getter = false;
+    private final Class<?>[] parameterTypes;
     /** Guards resolution of the getter/setter MethodHandles only -- the
      * actual handle invocation in invoke() below runs outside this lock, so
      * a class-initializing field read never holds it while <clinit> runs. */
@@ -613,6 +656,7 @@ class FieldAccess extends Invocable {
         super(field);
         type = field.getType();
         this.field = field;
+        this.parameterTypes = new Class<?>[] { type };
     }
 
    /** Lazy initialize MethodHandle lookup which is persisted for reuse.
@@ -661,6 +705,9 @@ class FieldAccess extends Invocable {
      * nulled only once both handles exist), so both must resolve under the
      * same lock to keep that handoff serialized. */
     private MethodHandle resolveGetterHandle() {
+        MethodHandle mh = peekMethodHandle();
+        if (null != mh)
+            return mh;
         synchronized (handleLock) {
             return getMethodHandle();
         }
@@ -669,6 +716,9 @@ class FieldAccess extends Invocable {
     /** Resolve the setter handle under handleLock -- see
      * resolveGetterHandle(). */
     private MethodHandle resolveSetterHandle() {
+        MethodHandle mh = setter;
+        if (null != mh)
+            return mh;
         synchronized (handleLock) {
             return getSetterHandle();
         }
@@ -724,6 +774,6 @@ class FieldAccess extends Invocable {
 
     /** Override default prototype construct with value implementation. */
     @Override
-    public Class<?>[] getParameterTypes() { return new Class<?>[] {type}; }
+    public Class<?>[] getParameterTypes() { return parameterTypes; }
 
 }

@@ -90,7 +90,7 @@ class BSHPrimarySuffix extends SimpleNode
                 throw new EvalException("Can't assign to a method reference", this, callstack);
             Class<?> type = ((BSHType)obj).getType(callstack, interpreter);
             return BshLambda.fromMethodReference(this, type, field,
-                interpreter.getClassManager());
+                interpreter.getClassManager(), interpreter);
         }
 
         /*
@@ -145,7 +145,7 @@ class BSHPrimarySuffix extends SimpleNode
                         throw new EvalException("Cannot make a method reference on "
                             + obj + ": " + field, this, callstack);
                     return BshLambda.fromMethodReference(this, obj, field,
-                        interpreter.getClassManager());
+                        interpreter.getClassManager(), interpreter);
 
                 case NEW:
                     return doNewInner(obj, toLHS, callstack, interpreter);

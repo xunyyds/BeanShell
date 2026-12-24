@@ -290,29 +290,32 @@ public final class This implements java.io.Serializable, Runnable
                 otherwise callers from outside in Java will not see a the
                 proxy object as equal to itself.
             */
-            BshMethod equalsMethod = Reflect.getMethod(
-                namespace, "equals", new Class<?>[] { Object.class } );
-            if ( methodName.equals("equals" ) && equalsMethod == null ) {
-                Object obj = args[0];
-                return proxy == obj;
+            if ( methodName.equals("equals" ) ) {
+                BshMethod equalsMethod = Reflect.getMethod(
+                    namespace, "equals", new Class<?>[] { Object.class } );
+                if ( equalsMethod == null ) {
+                    Object obj = args[0];
+                    return proxy == obj;
+                }
             }
 
             /*
                 If toString() is not explicitly defined override the default
                 to show the proxy interfaces.
             */
-            BshMethod toStringMethod = Reflect.getMethod(
-                namespace, "toString", new Class<?>[] { } );
-
-            if ( methodName.equals("toString" ) && toStringMethod == null) {
-                Class<?>[] ints = proxy.getClass().getInterfaces();
-                // XThis.this refers to the enclosing class instance
-                StringBuilder sb = new StringBuilder(
-                    This.this.toString() + "\nimplements:" );
-                for(int i=0; i<ints.length; i++)
-                    sb.append( " "+ ints[i].getName()
-                        + ( ints.length > 1 ? "," :"" ) );
-                return sb.toString();
+            if ( methodName.equals("toString" ) ) {
+                BshMethod toStringMethod = Reflect.getMethod(
+                    namespace, "toString", new Class<?>[] { } );
+                if ( toStringMethod == null ) {
+                    Class<?>[] ints = proxy.getClass().getInterfaces();
+                    // XThis.this refers to the enclosing class instance
+                    StringBuilder sb = new StringBuilder(
+                        This.this.toString() + "\nimplements:" );
+                    for(int i=0; i<ints.length; i++)
+                        sb.append( " "+ ints[i].getName()
+                            + ( ints.length > 1 ? "," :"" ) );
+                    return sb.toString();
+                }
             }
 
             Class<?>[] paramTypes = method.getParameterTypes();

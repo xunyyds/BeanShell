@@ -49,15 +49,17 @@ public abstract class BshLambda {
         return classManager.defineClass(interfaceName, cw.toByteArray());
     }
 
-    protected static BshLambda fromLambdaExpression(Node expressionNode, NameSpace declaringNameSpace, Modifiers[] paramsModifiers, Class<?>[] paramsTypes, String[] paramsNames, Node bodyNode, BshClassManager classManager) {
-        return new BshLambdaFromLambdaExpression(expressionNode, declaringNameSpace, paramsModifiers, paramsTypes, paramsNames, bodyNode, classManager);
+    protected static BshLambda fromLambdaExpression(Node expressionNode, NameSpace declaringNameSpace, Modifiers[] paramsModifiers, Class<?>[] paramsTypes, String[] paramsNames, Node bodyNode, BshClassManager classManager, Interpreter declaringInterpreter) {
+        return new BshLambdaFromLambdaExpression(expressionNode, declaringNameSpace, paramsModifiers, paramsTypes, paramsNames, bodyNode, classManager, declaringInterpreter);
     }
 
-    protected static BshLambda fromMethodReference(Node expressionNode, Object thisArg, String methodName, BshClassManager classManager) {
-        return new BshLambdaFromMethodReference(expressionNode, thisArg, methodName, classManager);
+    protected static BshLambda fromMethodReference(Node expressionNode, Object thisArg, String methodName, BshClassManager classManager, Interpreter declaringInterpreter) {
+        return new BshLambdaFromMethodReference(expressionNode, thisArg, methodName, classManager, declaringInterpreter);
     }
 
     protected static boolean isAssignable(Class<?> from, Class<?> to, int round) {
+        if (from == null || !from.getName().startsWith(BshLambda.class.getName() + "Type"))
+            return false;
         Method method = BshLambda.methodFromFI(to);
         synchronized (BshLambda.dummyTypesLambdas) {
             for (Entry<BshLambda, Class<?>> entry : BshLambda.dummyTypesLambdas.entrySet())
@@ -181,14 +183,16 @@ public abstract class BshLambda {
         private final Class<?>[] paramsTypes;
         private final String[] paramsNames;
         private final Node bodyNode;
+        private final Interpreter declaringInterpreter;
 
-        public BshLambdaFromLambdaExpression(Node expressionNode, NameSpace declaringNameSpace, Modifiers[] paramsModifiers, Class<?>[] paramsTypes, String[] paramsNames, Node bodyNode, BshClassManager classManager) {
+        public BshLambdaFromLambdaExpression(Node expressionNode, NameSpace declaringNameSpace, Modifiers[] paramsModifiers, Class<?>[] paramsTypes, String[] paramsNames, Node bodyNode, BshClassManager classManager, Interpreter declaringInterpreter) {
             super(expressionNode, classManager);
             this.declaringNameSpace = declaringNameSpace != null ? declaringNameSpace.toLambdaNameSpace() : null;
             this.paramsModifiers = paramsModifiers;
             this.paramsTypes = paramsTypes;
             this.paramsNames = paramsNames;
             this.bodyNode = bodyNode;
+            this.declaringInterpreter = declaringInterpreter;
 
             if (paramsModifiers.length != paramsTypes.length || paramsTypes.length != paramsNames.length)
                 throw new IllegalArgumentException("The length of 'paramsModifiers', 'paramsTypes' and 'paramsNames' can't be different!");
@@ -199,18 +203,25 @@ public abstract class BshLambda {
                 throw new UtilEvalError("Wrong number of arguments!");
             NameSpace nameSpace = this.initNameSpace(args);
             CallStack callStack = new CallStack(nameSpace);
-            Interpreter interpreter = new Interpreter(nameSpace);
+            Interpreter interpreter = null == this.declaringInterpreter
+                    ? new Interpreter(nameSpace)
+                    : new Interpreter(nameSpace, this.declaringInterpreter);
+            interpreter.setStrictJava(false);
 
-            if (this.bodyNode instanceof BSHBlock) {
-                Object result = this.bodyNode.eval(callStack, interpreter);
-                if (result instanceof ReturnControl) {
-                    ReturnControl returnControl = (ReturnControl) result;
-                    if (returnControl.kind == ReturnControl.RETURN)
-                        return returnControl.value;
+            try {
+                if (this.bodyNode instanceof BSHBlock) {
+                    Object result = this.bodyNode.eval(callStack, interpreter);
+                    if (result instanceof ReturnControl) {
+                        ReturnControl returnControl = (ReturnControl) result;
+                        if (returnControl.kind == ReturnControl.RETURN)
+                            return returnControl.value;
+                    }
+                    return null;
                 }
-                return null;
+                return this.bodyNode.eval(callStack, interpreter);
+            } finally {
+                interpreter.releaseParser(true);
             }
-            return this.bodyNode.eval(callStack, interpreter);
         }
 
         private NameSpace initNameSpace(Object[] args) throws UtilEvalError {
@@ -243,20 +254,23 @@ public abstract class BshLambda {
     private static class BshLambdaFromMethodReference extends BshLambda {
         private final Object thisArg;
         private final String methodName;
+        private final Interpreter declaringInterpreter;
 
-        public BshLambdaFromMethodReference(Node expressionNode, Object thisArg, String methodName, BshClassManager classManager) {
+        public BshLambdaFromMethodReference(Node expressionNode, Object thisArg, String methodName, BshClassManager classManager, Interpreter declaringInterpreter) {
             super(expressionNode, classManager);
             this.thisArg = thisArg;
             this.methodName = methodName;
+            this.declaringInterpreter = declaringInterpreter;
         }
 
         protected final Object invokeImpl(Object[] args) throws UtilEvalError, EvalError, TargetError {
+            NameSpace nameSpace = new NameSpace("MethodReferenceLambda");
+            Interpreter interpreter = null == this.declaringInterpreter
+                    ? new Interpreter(nameSpace)
+                    : new Interpreter(nameSpace, this.declaringInterpreter);
+            interpreter.setStrictJava(false);
+            CallStack callStack = new CallStack(nameSpace);
             try {
-
-                NameSpace nameSpace = new NameSpace("MethodReferenceLambda");
-                Interpreter interpreter = new Interpreter(nameSpace);
-                CallStack callStack = new CallStack(nameSpace);
-
             if (thisArg instanceof ClassIdentifier || thisArg instanceof Class<?>) {
                     Class<?> _class = thisArg instanceof ClassIdentifier
                             ? ((ClassIdentifier) thisArg).clas : (Class<?>) thisArg;
@@ -292,6 +306,8 @@ public abstract class BshLambda {
                 return Reflect.invokeObjectMethod(this.thisArg, methodName, args, interpreter, callStack, expressionNode);
             } catch (InvocationTargetException e) {
                 throw new TargetError(e.getTargetException(), expressionNode, null);
+            } finally {
+                interpreter.releaseParser(true);
             }
         }
 

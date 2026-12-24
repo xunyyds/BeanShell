@@ -230,7 +230,8 @@ public class Interpreter
         }
         this.setConsole(console);
         this.setNameSpace(namespace);
-        this.getClassManager().addListener(this);
+        if ( parent == null )
+            this.getClassManager().addListener(this);
 
         if ( Interpreter.DEBUG.get() )
             Interpreter.debug("Time to initialize interpreter: interactive=",
@@ -374,7 +375,7 @@ public class Interpreter
         if ( !reusable )
             return;
         released.ReInit(NO_INPUT);
-        spareParser.set(released);
+        spareParser.compareAndSet(null, released);
     }
 
     /** Attach an assignable console and initialize a new parser.
@@ -931,6 +932,30 @@ public class Interpreter
                 sb.append(m);
             Console.debug.println("// Debug: " + sb.toString());
         }
+    }
+
+    public final static void debug(Object a) {
+        if ( DEBUG.get() ) debug(new Object[]{a});
+    }
+
+    public final static void debug(Object a, Object b) {
+        if ( DEBUG.get() ) debug(new Object[]{a, b});
+    }
+
+    public final static void debug(Object a, Object b, Object c) {
+        if ( DEBUG.get() ) debug(new Object[]{a, b, c});
+    }
+
+    public final static void debug(Object a, Object b, Object c, Object d) {
+        if ( DEBUG.get() ) debug(new Object[]{a, b, c, d});
+    }
+
+    public final static void debug(Object a, Object b, Object c, Object d, Object e) {
+        if ( DEBUG.get() ) debug(new Object[]{a, b, c, d, e});
+    }
+
+    public final static void debug(Object a, Object b, Object c, Object d, Object e, Object f) {
+        if ( DEBUG.get() ) debug(new Object[]{a, b, c, d, e, f});
     }
 
     /*

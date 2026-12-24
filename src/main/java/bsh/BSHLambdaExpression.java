@@ -59,7 +59,7 @@ class BSHLambdaExpression extends SimpleNode
         }
 
         return BshLambda.fromLambdaExpression(this, callstack.top(),
-            paramModifiers, paramTypes, paramNames, bodyNode, interpreter.getClassManager());
+            paramModifiers, paramTypes, paramNames, bodyNode, interpreter.getClassManager(), interpreter);
     }
 
     private void validateParameterList(BSHFormalParameters params, String[] paramNames,

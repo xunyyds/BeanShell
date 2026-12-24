@@ -119,8 +119,12 @@ public class BshClassManager {
             final int hash;
 
             MethodKey(String name, Class<?>[] types) {
+                this(name, types, true);
+            }
+
+            MethodKey(String name, Class<?>[] types, boolean copy) {
                 this.name = name;
-                this.types = types.clone();
+                this.types = copy ? types.clone() : types;
                 this.hash = 31 * name.hashCode() + Arrays.hashCode(this.types);
             }
 
@@ -266,14 +270,13 @@ public class BshClassManager {
          * @param types of parameters
          * @return the most specific member or null */
         public Invocable findMethod(String name, Class<?>... types) {
-            if (!hasMember(name))
-                return null;
-            MethodKey key = new MethodKey(name, types);
-            Object cached = resolvedMethods.get(key);
+            Object cached = resolvedMethods.get(new MethodKey(name, types, false));
             if (cached == null) {
+                if (!hasMember(name))
+                    return null;
                 Invocable found = findBest(members(name), types);
                 cached = found == null ? NO_MATCH : found;
-                resolvedMethods.put(key, cached);
+                resolvedMethods.put(new MethodKey(name, types), cached);
             }
             return cached == NO_MATCH ? null : (Invocable) cached;
         }
@@ -288,8 +291,7 @@ public class BshClassManager {
             List<Invocable> aliases = properties.get(name);
             if (aliases == null)
                 return findMethod(name, types);
-            MethodKey key = new MethodKey(name, types);
-            Object cached = resolvedProperties.get(key);
+            Object cached = resolvedProperties.get(new MethodKey(name, types, false));
             if (cached == null) {
                 List<Invocable> named = methods.get(name);
                 // Applicability matters even for a single real method: an up(int)
@@ -298,7 +300,7 @@ public class BshClassManager {
                         : Reflect.findMostSpecificInvocable(types, named);
                 Invocable found = method != null ? method : Reflect.findMostSpecificInvocable(types, aliases);
                 cached = found == null ? NO_MATCH : found;
-                resolvedProperties.put(key, cached);
+                resolvedProperties.put(new MethodKey(name, types), cached);
             }
             return cached == NO_MATCH ? null : (Invocable) cached;
         }
@@ -321,8 +323,9 @@ public class BshClassManager {
          * @param name of property
          * @return the property read method or null */
         public Invocable findGetter(String propName) {
-            if (properties.containsKey(propName))
-                for (Invocable property: properties.get(propName))
+            List<Invocable> members = properties.get(propName);
+            if (members != null)
+                for (Invocable property: members)
                     if (property.isGetter())
                         return property;
             return null;
@@ -334,8 +337,9 @@ public class BshClassManager {
          * @param name of property
          * @return the property write method or null */
         public Invocable findSetter(String propName) {
-            if (properties.containsKey(propName))
-                for (Invocable property: properties.get(propName))
+            List<Invocable> members = properties.get(propName);
+            if (members != null)
+                for (Invocable property: members)
                     if (property.isSetter())
                         return property;
             return null;

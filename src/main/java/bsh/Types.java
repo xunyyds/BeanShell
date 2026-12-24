@@ -58,19 +58,25 @@ class Types {
     }
 
     public static boolean isFunctionalInterface(Class<?> clas) {
-        if (clas == null || !clas.isInterface()) return false;
-        if (clas.getAnnotation(FunctionalInterface.class) != null) return true;
-        int abstractCount = 0;
-        for (Method m : clas.getMethods()) {
-            if (Modifier.isAbstract(m.getModifiers())
-                    && !isObjectMethod(m)
-                    && !m.isBridge()
-                    && !m.isSynthetic()) {
-                abstractCount++;
-            }
-        }
-        return abstractCount == 1;
+        return clas != null && clas.isInterface() && FUNCTIONAL_INTERFACES.get(clas);
     }
+
+    private static final ClassValue<Boolean> FUNCTIONAL_INTERFACES = new ClassValue<Boolean>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type.getAnnotation(FunctionalInterface.class) != null) return true;
+            int abstractCount = 0;
+            for (Method m : type.getMethods()) {
+                if (Modifier.isAbstract(m.getModifiers())
+                        && !isObjectMethod(m)
+                        && !m.isBridge()
+                        && !m.isSynthetic()) {
+                    abstractCount++;
+                }
+            }
+            return abstractCount == 1;
+        }
+    };
 
     /** a uniquely typed Map.Entry which used solely for the purpose
      * of building map expressions and identifiable as Types.MapEntry. */

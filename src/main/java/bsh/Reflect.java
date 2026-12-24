@@ -598,8 +598,25 @@ public final class Reflect {
      */
     public static BshMethod findMostSpecificBshMethod(
             Class<?>[] idealMatch, List<BshMethod> methods ) {
-        Interpreter.debug("find most specific BshMethod for: "+
-                          Arrays.toString(idealMatch));
+        if ( Interpreter.DEBUG.get() )
+            Interpreter.debug("find most specific BshMethod for: "+
+                              Arrays.toString(idealMatch));
+        if ( methods.size() == 1 ) {
+            BshMethod only = methods.get(0);
+            if ( !only.isVarArgs() ) {
+                Class<?>[] parameterTypes = only.getParameterTypes();
+                if ( parameterTypes.length != idealMatch.length )
+                    return null;
+                for ( int round = Types.JAVA_BASE_ASSIGNABLE;
+                      round <= Types.BSH_ASSIGNABLE; round++ ) {
+                    if ( round == Types.JAVA_VARARGS_ASSIGNABLE )
+                        continue;
+                    if ( Types.isSignatureAssignable(idealMatch, parameterTypes, round) )
+                        return only;
+                }
+                return null;
+            }
+        }
         final List<BshMethod> snapshot =
                 Arrays.asList(methods.toArray(new BshMethod[0]));
         int match = findMostSpecificBshMethodIndex( idealMatch, snapshot );
@@ -624,7 +641,8 @@ public final class Reflect {
     public static int findMostSpecificBshMethodIndex(Class<?>[] idealMatch,
                                                       List<BshMethod> methods) {
         for (int i=0; i<methods.size(); i++)
-            Interpreter.debug("  "+i+":"+methods.get(i).toString()+" "+methods.get(i).getClass().getName());
+            if ( Interpreter.DEBUG.get() )
+                Interpreter.debug("  "+i+":"+methods.get(i).toString()+" "+methods.get(i).getClass().getName());
 
         /*
          * Filter for non-varArgs method signatures of the same arity
@@ -671,9 +689,11 @@ public final class Reflect {
 
         int match = findMostSpecificFixedThenVarargs( idealMatch, sigs, remap,
             varargsSigs, varargsRemap );
-        Interpreter.debug(" remap: "+remap);
-        Interpreter.debug(" remap (varargs): "+Arrays.toString(varargsRemap.toArray(new Integer[0])));
-        Interpreter.debug(" match: "+match);
+        if ( Interpreter.DEBUG.get() ) {
+            Interpreter.debug(" remap: "+remap);
+            Interpreter.debug(" remap (varargs): "+Arrays.toString(varargsRemap.toArray(new Integer[0])));
+            Interpreter.debug(" match: "+match);
+        }
         return match;
     }
 
@@ -689,8 +709,9 @@ public final class Reflect {
      */
     public static Invocable findMostSpecificInvocable(
             Class<?>[] idealMatch, List<Invocable> methods ) {
-        Interpreter.debug("find most specific Invocable for: "+
-                          Arrays.toString(idealMatch));
+        if ( Interpreter.DEBUG.get() )
+            Interpreter.debug("find most specific Invocable for: "+
+                              Arrays.toString(idealMatch));
 
         int match = findMostSpecificInvocableIndex( idealMatch, methods );
         return match == -1 ? null : methods.get(match);
@@ -717,7 +738,8 @@ public final class Reflect {
     public static int findMostSpecificInvocableIndex(Class<?>[] idealMatch,
                                                       List<Invocable> methods) {
         for (int i=0; i<methods.size(); i++)
-            Interpreter.debug("  "+i+"="+methods.get(i).toString());
+            if ( Interpreter.DEBUG.get() )
+                Interpreter.debug("  "+i+"="+methods.get(i).toString());
 
         /*
          * Filter for non-varArgs method signatures of the same arity
@@ -760,9 +782,11 @@ public final class Reflect {
 
         int match = findMostSpecificFixedThenVarargs( idealMatch, sigs, remap,
             varargsSigs, varargsRemap );
-        Interpreter.debug(" remap="+Arrays.toString(remap.toArray(new Integer[0])));
-        Interpreter.debug(" remap (varargs) ="+Arrays.toString(varargsRemap.toArray(new Integer[0])));
-        Interpreter.debug(" match="+match);
+        if ( Interpreter.DEBUG.get() ) {
+            Interpreter.debug(" remap="+Arrays.toString(remap.toArray(new Integer[0])));
+            Interpreter.debug(" remap (varargs) ="+Arrays.toString(varargsRemap.toArray(new Integer[0])));
+            Interpreter.debug(" match="+match);
+        }
         return match;
     }
 
