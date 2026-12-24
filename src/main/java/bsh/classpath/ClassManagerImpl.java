@@ -34,6 +34,7 @@ import java.lang.ref.WeakReference;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -122,7 +123,7 @@ public class ClassManagerImpl extends BshClassManager
     private BshClassPath fullClassPath;
 
     // ClassPath Change listeners
-    private final Set<WeakReference<Listener>> listeners = ConcurrentHashMap.newKeySet();
+    private final Set<WeakReference<Listener>> listeners = new HashSet<>();
     private final ReferenceQueue<Listener> refQueue = new ReferenceQueue<>();
 
     /**
@@ -609,13 +610,11 @@ public class ClassManagerImpl extends BshClassManager
 
     @Override
     public void addListener(Listener l) {
-        listeners.add(new WeakReference<Listener>(l, refQueue));
-
-        // clean up old listeners
-        Reference<? extends Listener> deadref;
-        while ((deadref = refQueue.poll()) != null) {
-            if (!listeners.remove(deadref))
-                Interpreter.debug("tried to remove non-existent weak ref: ", deadref);
+        synchronized (listeners) {
+            Reference<? extends Listener> dead;
+            while ((dead = refQueue.poll()) != null)
+                listeners.remove(dead);
+            listeners.add(new WeakReference<Listener>(l, refQueue));
         }
     }
 
@@ -643,17 +642,19 @@ public class ClassManagerImpl extends BshClassManager
         // empty it on each ClassManagerImpl construction.
         absoluteNonClasses.clear();
         scriptClassLoader = null;
-        List<WeakReference<Listener>> toRemove = new ArrayList<>(); // safely remove
-        for (WeakReference<Listener> wr : listeners) {
-            Listener l = wr.get();
-            if (l == null) // garbage collected
-                toRemove.add(wr);
-            else
-                l.classLoaderChanged();
+        List<Listener> live = new ArrayList<>();
+        synchronized (listeners) {
+            Iterator<WeakReference<Listener>> it = listeners.iterator();
+            while (it.hasNext()) {
+                Listener l = it.next().get();
+                if (l != null)
+                    live.add(l);
+                else
+                    it.remove();
+            }
         }
-
-        for (WeakReference<Listener> wr : toRemove)
-            listeners.remove(wr);
+        for (Listener l : live)
+            l.classLoaderChanged();
     }
 
     @Override

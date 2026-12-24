@@ -65,9 +65,7 @@ class Operators implements ParserConstants {
         if ( kind == PLUS ) {
             // String concatenation operation
             if ( lhs instanceof String || rhs instanceof String )
-                return BSHLiteral.internStrings
-                    ? (String.valueOf(lhs) + String.valueOf(rhs)).intern()
-                    : String.valueOf(lhs) + String.valueOf(rhs);
+                return String.valueOf(lhs) + String.valueOf(rhs);
             // array concatenation operation
             if ( lhs.getClass().isArray() && rhs instanceof List )
                 rhs = ((List<?>) rhs).toArray();

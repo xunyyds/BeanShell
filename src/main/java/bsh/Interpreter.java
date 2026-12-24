@@ -41,6 +41,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import bsh.security.MainSecurityGuard;
@@ -152,6 +153,7 @@ public class Interpreter
     transient Parser parser;
     /** Idle parser handed to the next eval; taken with getAndSet(null) so one thread owns it at a time. */
     transient AtomicReference<Parser> spareParser;
+    private transient ConcurrentHashMap<String,String> pathToFileCache;
     private static final Reader NO_INPUT = new StringReader("");
     NameSpace globalNameSpace;
     ConsoleAssignable console;
@@ -735,7 +737,7 @@ public class Interpreter
     exception handling.
     */
 
-    public synchronized Object eval(
+    public Object eval(
         Reader in, NameSpace nameSpace, String sourceFileInfo
             /*, CallStack callstack */ )
         throws EvalError
@@ -1159,7 +1161,18 @@ public class Interpreter
             file = new File( cwd + File.separator + fileName );
         }
 
-        return new File( file.getCanonicalPath() );
+        ConcurrentHashMap<String,String> cache = pathToFileCache;
+        if (cache == null) {
+            cache = new ConcurrentHashMap<>();
+            pathToFileCache = cache;
+        }
+        String cacheKey = cwd + "\0" + fileName;
+        String canonicalPath = cache.get(cacheKey);
+        if (canonicalPath == null) {
+            canonicalPath = file.getCanonicalPath();
+            cache.put(cacheKey, canonicalPath);
+        }
+        return new File( canonicalPath );
     }
 
     /**

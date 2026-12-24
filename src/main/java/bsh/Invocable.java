@@ -55,6 +55,7 @@ public abstract class Invocable implements Member {
     }
 
     private MethodHandle handle = null;
+    private MethodHandle spreadHandle = null;
     private final boolean isStatic, isSynthetic;
 ;
     private final String toString;
@@ -152,6 +153,16 @@ public abstract class Invocable implements Member {
         }
     }
 
+    private MethodHandle resolveSpreadHandle() {
+        synchronized (handleLock) {
+            if (null == spreadHandle) {
+                MethodHandle mh = getMethodHandle();
+                spreadHandle = mh.asSpreader(Object[].class, mh.type().parameterCount());
+            }
+            return spreadHandle;
+        }
+    }
+
     /** Retrieve a method type from return type a parameter type signatures.
      * @return method type  */
     public MethodType methodType() {
@@ -234,6 +245,8 @@ public abstract class Invocable implements Member {
         List<Object> params = pt.params;
         Reflect.logInvokeMethod("Invoking method (after): ", this, params);
         if (getParameterCount() > 0) {
+            if (!isVarArgs())
+                return resolveSpreadHandle().invoke(params.toArray());
             MethodHandle mh = resolveMethodHandle();
             if (pt.isFixedArity)
                 mh = mh.asFixedArity();

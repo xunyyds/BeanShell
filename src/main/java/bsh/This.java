@@ -187,6 +187,8 @@ public final class This implements java.io.Serializable, Runnable
         public Object invoke( Object proxy, Method method, Object[] args )
             throws Throwable
         {
+            if ( namespace.isClearedFromRoot() )
+                return defaultValue( method.getReturnType() );
             try {
                 if ( method.isDefault() && !scriptHandles( method, args ) ) {
                     Object ret;
@@ -222,12 +224,36 @@ public final class This implements java.io.Serializable, Runnable
                     throw t;
                 }
             } catch ( EvalError ee ) {
+                if ( namespace.isClearedFromRoot() )
+                    return defaultValue( method.getReturnType() );
                 // Ease debugging...
                 // XThis.this refers to the enclosing class instance
                 Interpreter.debug( "EvalError in scripted interface: ",
                     This.this.toString(), ": ", ee );
                 throw ee;
             }
+        }
+
+        private Object defaultValue( Class<?> returnType ) {
+            if ( !returnType.isPrimitive() || returnType == void.class )
+                return null;
+            if ( returnType == boolean.class )
+                return Boolean.FALSE;
+            if ( returnType == char.class )
+                return Character.valueOf( '\0' );
+            if ( returnType == byte.class )
+                return Byte.valueOf( (byte)0 );
+            if ( returnType == short.class )
+                return Short.valueOf( (short)0 );
+            if ( returnType == int.class )
+                return Integer.valueOf( 0 );
+            if ( returnType == long.class )
+                return Long.valueOf( 0L );
+            if ( returnType == float.class )
+                return Float.valueOf( 0f );
+            if ( returnType == double.class )
+                return Double.valueOf( 0d );
+            return null;
         }
 
         /** Whether the script supplies this method, as invokeMethod would find it. */

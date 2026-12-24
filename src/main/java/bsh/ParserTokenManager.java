@@ -678,6 +678,7 @@ public class ParserTokenManager implements ParserConstants {
     "??",
     "?:",
     "?",
+    "::",
     ":",
     "...",
     null,
@@ -687,26 +688,26 @@ public class ParserTokenManager implements ParserConstants {
 
 
   private static final long[] jjtoToken = {
-    -2047L,    -1L,    201326591L
+    -2047L,    -1L,    402653183L
   };
 
 
   private static final long[] jjtoSkip = {
-    254L,    0L,    134217728L
+    254L,    0L,    268435456L
   };
 
 
   private static final long[] jjtoSpecial = {
-    1792L,    0L,    134217728L
+    1792L,    0L,    268435456L
   };
 
 
   private static final long[] jjtoMore = {
-    0L,    0L,    134217728L
+    0L,    0L,    268435456L
   };
 
   private static final int[] jjnewLexState = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
   };
 
   void TokenLexicalActions(Token matchedToken) {
@@ -824,7 +825,7 @@ public class ParserTokenManager implements ParserConstants {
     // 99, "case"
     4, 0, 99, 97, 115, 101, 16, 44,
     // 100, "default:"
-    8, 0, 100, 101, 102, 97, 117, 108, 116, 58, 153, -1, 
+    8, 0, 100, 101, 102, 97, 117, 108, 116, 58, 154, -1, 
     // 100, "default"
     7, 0, 100, 101, 102, 97, 117, 108, 116, 21, 44, 
     // 100, "double"
@@ -908,7 +909,7 @@ public class ParserTokenManager implements ParserConstants {
     // 110, "new"
     3, 0, 110, 101, 119, 41, 44,
     // 46, "..."
-    3, 0, 46, 46, 46, 150, -1, 
+    3, 0, 46, 46, 46, 151, -1, 
     // 46, "."
     1, 0, 46, 83, 20,
     // 47, "/="
@@ -951,8 +952,10 @@ public class ParserTokenManager implements ParserConstants {
     4, 0, 118, 111, 105, 100, 58, 44,
     // 119, "while"
     5, 0, 119, 104, 105, 108, 101, 60, 44,
+    // 58, "::"
+    2, 0, 58, 58, 149, -1, 
     // 58, ":"
-    1, 0, 58, 149, -1,
+    1, 0, 58, 150, -1,
     // 123, "{"
     1, 0, 123, 77, -1,
     // 59, ";"
@@ -996,7 +999,7 @@ public class ParserTokenManager implements ParserConstants {
     // 63, "??="
     3, 0, 63, 63, 61, 145, -1, 
     // 63, "?."
-    2, 0, 63, 46, 152, -1, 
+    2, 0, 63, 46, 153, -1, 
     // 63, "?:"
     2, 0, 63, 58, 147, -1, 
     // 63, "??"
@@ -1049,16 +1052,16 @@ public class ParserTokenManager implements ParserConstants {
     startAndSize.put(116, new int[] {927, 5});
     startAndSize.put(118, new int[] {974, 2});
     startAndSize.put(119, new int[] {994, 1});
-    startAndSize.put(58, new int[] {1003, 1});
-    startAndSize.put(123, new int[] {1008, 1});
-    startAndSize.put(59, new int[] {1013, 1});
-    startAndSize.put(60, new int[] {1018, 5});
-    startAndSize.put(124, new int[] {1049, 3});
-    startAndSize.put(125, new int[] {1066, 1});
-    startAndSize.put(61, new int[] {1071, 2});
-    startAndSize.put(62, new int[] {1082, 6});
-    startAndSize.put(126, new int[] {1121, 1});
-    startAndSize.put(63, new int[] {1126, 5});
+    startAndSize.put(58, new int[] {1003, 2});
+    startAndSize.put(123, new int[] {1014, 1});
+    startAndSize.put(59, new int[] {1019, 1});
+    startAndSize.put(60, new int[] {1024, 5});
+    startAndSize.put(124, new int[] {1055, 3});
+    startAndSize.put(125, new int[] {1072, 1});
+    startAndSize.put(61, new int[] {1077, 2});
+    startAndSize.put(62, new int[] {1088, 6});
+    startAndSize.put(126, new int[] {1127, 1});
+    startAndSize.put(63, new int[] {1132, 5});
   }
 
   /* NFA tables. */
@@ -1344,8 +1347,8 @@ public class ParserTokenManager implements ParserConstants {
     /* 43 */ 72,
     /* 44 */ 72,
     /* 45 */ 2147483647,
-    /* 46 */ 151,
-    /* 47 */ 151,
+    /* 46 */ 152,
+    /* 47 */ 152,
     /* 48 */ 2147483647,
     /* 49 */ 2147483647,
     /* 50 */ 66,
@@ -1471,4 +1474,4 @@ public class ParserTokenManager implements ParserConstants {
   }
 
 }
-/* JavaCC - OriginalChecksum=5ab9b3741c87af40a0ff37052c728fd8 (do not edit this line) */
+/* JavaCC - OriginalChecksum=ac8e4f5f0044b2139d3b81279ad11f44 (do not edit this line) */

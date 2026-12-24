@@ -35,6 +35,7 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -106,6 +107,36 @@ public class BshClassManager {
                             = new ConcurrentHashMap<>();
         private final Map<String,Invocable> fields
                             = new ConcurrentHashMap<>();
+        private final Map<MethodKey,Object> resolvedMethods
+                            = new ConcurrentHashMap<>();
+        private final Map<MethodKey,Object> resolvedProperties
+                            = new ConcurrentHashMap<>();
+        private static final Object NO_MATCH = new Object();
+
+        private static final class MethodKey {
+            final String name;
+            final Class<?>[] types;
+            final int hash;
+
+            MethodKey(String name, Class<?>[] types) {
+                this.name = name;
+                this.types = types.clone();
+                this.hash = 31 * name.hashCode() + Arrays.hashCode(this.types);
+            }
+
+            public int hashCode() {
+                return hash;
+            }
+
+            public boolean equals(Object other) {
+                if (this == other)
+                    return true;
+                if (!(other instanceof MethodKey))
+                    return false;
+                MethodKey key = (MethodKey) other;
+                return name.equals(key.name) && Arrays.equals(types, key.types);
+            }
+        }
 
         /** Constructor iterates through interfaces and super classes
          * collect and cache field, constructor and method members.
@@ -237,7 +268,14 @@ public class BshClassManager {
         public Invocable findMethod(String name, Class<?>... types) {
             if (!hasMember(name))
                 return null;
-            return findBest(members(name), types);
+            MethodKey key = new MethodKey(name, types);
+            Object cached = resolvedMethods.get(key);
+            if (cached == null) {
+                Invocable found = findBest(members(name), types);
+                cached = found == null ? NO_MATCH : found;
+                resolvedMethods.put(key, cached);
+            }
+            return cached == NO_MATCH ? null : (Invocable) cached;
         }
 
         /** Resolve a call using real methods first, then property aliases.
@@ -250,12 +288,19 @@ public class BshClassManager {
             List<Invocable> aliases = properties.get(name);
             if (aliases == null)
                 return findMethod(name, types);
-            List<Invocable> named = methods.get(name);
-            // Applicability matters even for a single real method: an up(int)
-            // must not prevent up() from falling back to isUp().
-            Invocable method = named == null ? null
-                    : Reflect.findMostSpecificInvocable(types, named);
-            return method != null ? method : Reflect.findMostSpecificInvocable(types, aliases);
+            MethodKey key = new MethodKey(name, types);
+            Object cached = resolvedProperties.get(key);
+            if (cached == null) {
+                List<Invocable> named = methods.get(name);
+                // Applicability matters even for a single real method: an up(int)
+                // must not prevent up() from falling back to isUp().
+                Invocable method = named == null ? null
+                        : Reflect.findMostSpecificInvocable(types, named);
+                Invocable found = method != null ? method : Reflect.findMostSpecificInvocable(types, aliases);
+                cached = found == null ? NO_MATCH : found;
+                resolvedProperties.put(key, cached);
+            }
+            return cached == NO_MATCH ? null : (Invocable) cached;
         }
 
         /** Find static method for name. Used for static import.

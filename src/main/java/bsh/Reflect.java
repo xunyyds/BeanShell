@@ -600,94 +600,12 @@ public final class Reflect {
             Class<?>[] idealMatch, List<BshMethod> methods ) {
         Interpreter.debug("find most specific BshMethod for: "+
                           Arrays.toString(idealMatch));
-        int match = findMostSpecificBshMethodIndex( idealMatch, methods );
-        return match == -1 ? null : methods.get(match);
+        final List<BshMethod> snapshot =
+                Arrays.asList(methods.toArray(new BshMethod[0]));
+        int match = findMostSpecificBshMethodIndex( idealMatch, snapshot );
+        return match == -1 ? null : snapshot.get(match);
     }
 
-
-    /**
-     * Resolve a call carrying a lambda argument.
-     *
-     * Fixed-arity candidates are no longer tried to exhaustion over every
-     * round before expanding any varargs candidate: a natural-signature pass
-     * (rounds 1-2, analogous to JLS 15.12.2 phases 1-2) runs first, then an
-     * expanded-varargs pass at the same rounds (phase 3), and only then do
-     * the two passes repeat at BSH_ASSIGNABLE (bsh's own round-four
-     * extension, with no Java equivalent -- fixed-shaped candidates keep
-     * first refusal there, preserving ties existing tests depend on).
-     *
-     * Within each round range, candidates a lambda can only reach through
-     * BshLambda.castLambda's raw shortcut (Object/BshLambda taking any
-     * lambda at BSH_ASSIGNABLE without being a functional interface) are
-     * held back to a final pair of raw-only passes, fixed before varargs --
-     * otherwise a fixed-arity f(Object) would beat f(Runnable...) though
-     * Java rejects the former outright and picks the latter.
-     *
-     * @param lambdas the lambda arguments by position, as lambdaDescriptors
-     * @param fixedSigs the same-arity candidate signatures
-     * @param fixedRemap their indices in the caller's method list
-     * @param varargsSigs the varargs candidate signatures, expanded to arity
-     * @param varargsRemap their indices in the caller's method list
-     * @return the index of the chosen method, or -1
-     */
-    private static int findMostSpecificForLambdaCall(Class<?>[] idealMatch,
-            LambdaDescriptor[] lambdas,
-            Class<?>[][] fixedSigs, List<Integer> fixedRemap,
-            Class<?>[][] varargsSigs, List<Integer> varargsRemap) {
-        int match = findMostSpecificFunctional( idealMatch, lambdas, fixedSigs, fixedRemap,
-            Types.JAVA_BASE_ASSIGNABLE, Types.JAVA_BOX_TYPES_ASSIGABLE );
-        if ( match < 0 )
-            match = findMostSpecificFunctional( idealMatch, lambdas, varargsSigs, varargsRemap,
-                Types.JAVA_BASE_ASSIGNABLE, Types.JAVA_BOX_TYPES_ASSIGABLE );
-        if ( match < 0 )
-            match = findMostSpecificFunctional( idealMatch, lambdas, fixedSigs, fixedRemap,
-                Types.BSH_ASSIGNABLE, Types.BSH_ASSIGNABLE );
-        if ( match < 0 )
-            match = findMostSpecificFunctional( idealMatch, lambdas, varargsSigs, varargsRemap,
-                Types.BSH_ASSIGNABLE, Types.BSH_ASSIGNABLE );
-        if ( match < 0 )
-            match = findMostSpecificRaw( idealMatch, fixedSigs, fixedRemap );
-        if ( match < 0 )
-            match = findMostSpecificRaw( idealMatch, varargsSigs, varargsRemap );
-        Interpreter.debug(" match (lambda) ="+match);
-        return match;
-    }
-
-    /** The best match over the given rounds, among the candidates each
-        lambda can reach without BshLambda.castLambda's raw shortcut. */
-    private static int findMostSpecificFunctional(Class<?>[] idealMatch,
-            LambdaDescriptor[] lambdas, Class<?>[][] sigs, List<Integer> remap,
-            int firstRound, int lastRound) {
-        List<Class<?>[]> kept = new ArrayList<>();
-        List<Integer> keptRemap = new ArrayList<>();
-        candidates:
-        for ( int i = 0; i < sigs.length; i++ ) {
-            for ( int p = 0; p < lambdas.length; p++ )
-                if ( lambdas[p] != null && isRawLambdaTargetOnly(lambdas[p], sigs[i][p]) )
-                    continue candidates;
-            kept.add( sigs[i] );
-            keptRemap.add( remap.get(i) );
-        }
-        int match = findMostSpecificSignature(
-            idealMatch, kept.toArray(new Class[kept.size()][]), firstRound, lastRound );
-        return match < 0 ? -1 : keptRemap.get(match);
-    }
-
-    /** The best match at BSH_ASSIGNABLE, where the raw shortcut applies. */
-    private static int findMostSpecificRaw(Class<?>[] idealMatch,
-            Class<?>[][] sigs, List<Integer> remap) {
-        int match = findMostSpecificSignature( idealMatch, sigs,
-            Types.BSH_ASSIGNABLE, Types.BSH_ASSIGNABLE );
-        return match < 0 ? -1 : remap.get(match);
-    }
-
-    /** Whether nothing but BshLambda.castLambda's raw shortcut -- Object and
-        BshLambda take any lambda at BSH_ASSIGNABLE, without being functional
-        interfaces -- would let this lambda match this parameter type. */
-    private static boolean isRawLambdaTargetOnly(LambdaDescriptor lambda, Class<?> type) {
-        return ( type == Object.class || type == BshLambda.class )
-            && !lambda.fits(type);
-    }
 
     /**
      * Find the best match for signature idealMatch and return the position
@@ -750,11 +668,6 @@ public final class Reflect {
             i++;
         }
         Class<?>[][] varargsSigs = varargsCandidateSigs.toArray(new Class[varargsCandidateSigs.size()][]);
-
-        LambdaDescriptor[] lambdas = BshLambda.lambdaDescriptors(idealMatch);
-        if ( lambdas != null )
-            return findMostSpecificForLambdaCall( idealMatch, lambdas, sigs, remap,
-                varargsSigs, varargsRemap );
 
         int match = findMostSpecificFixedThenVarargs( idealMatch, sigs, remap,
             varargsSigs, varargsRemap );
@@ -845,11 +758,6 @@ public final class Reflect {
         }
         Class<?>[][] varargsSigs = varargsCandidateSigs.toArray(new Class[varargsCandidateSigs.size()][]);
 
-        LambdaDescriptor[] lambdas = BshLambda.lambdaDescriptors(idealMatch);
-        if ( lambdas != null )
-            return findMostSpecificForLambdaCall( idealMatch, lambdas, sigs, remap,
-                varargsSigs, varargsRemap );
-
         int match = findMostSpecificFixedThenVarargs( idealMatch, sigs, remap,
             varargsSigs, varargsRemap );
         Interpreter.debug(" remap="+Arrays.toString(remap.toArray(new Integer[0])));
@@ -922,15 +830,7 @@ public final class Reflect {
     static int findMostSpecificSignature(
         Class<?>[] idealMatch, Class<?>[][] candidates,
         int firstRound, int lastRound ) {
-        LambdaDescriptor[] lambdas = BshLambda.lambdaDescriptors(idealMatch);
-
         for ( int round = firstRound; round <= lastRound; round++ ) {
-            if ( lambdas != null ) {
-                int match = mostSpecificForLambdas( idealMatch, candidates, lambdas, round );
-                if ( match >= 0 )
-                    return match;
-                continue;
-            }
             Class<?>[] bestMatch = null;
             int bestMatchIndex = -1;
 
@@ -959,22 +859,6 @@ public final class Reflect {
                 return bestMatchIndex;
         }
         return -1;
-    }
-
-    // Set-based, so the choice cannot depend on declaration order; see LambdaDescriptor.select.
-    private static int mostSpecificForLambdas(Class<?>[] idealMatch, Class<?>[][] candidates,
-            LambdaDescriptor[] lambdas, int round) {
-        List<Integer> applicable = new ArrayList<>();
-        candidates:
-        for (int i = 0; i < candidates.length; i++) {
-            if (!Types.isSignatureAssignable(idealMatch, candidates[i], round))
-                continue;
-            for (int earlier : applicable)
-                if (Types.areSignaturesEqual(candidates[i], candidates[earlier]))
-                    continue candidates; // overridden keep first
-            applicable.add(i);
-        }
-        return applicable.isEmpty() ? -1 : LambdaDescriptor.select(lambdas, candidates, applicable);
     }
 
     static String accessorName( String prefix, String propName ) {
@@ -1244,8 +1128,7 @@ public final class Reflect {
      */
     public static boolean isGeneratedClass(Class<?> type) {
         return null != type && type != GeneratedClass.class
-                && GeneratedClass.class.isAssignableFrom(type)
-                && !BshLambda.isWrapperClass(type);
+                && GeneratedClass.class.isAssignableFrom(type);
     }
 
     /**
@@ -1303,7 +1186,7 @@ public final class Reflect {
      * Get This namespace from the instance field BSHTHIS
      */
     public static NameSpace getThisNS(Object object) {
-        if (null == object)
+        if (null == object || object.getClass().getName().contains("BshLambdaGenerated"))
             return null;
         Class<?> type = object.getClass();
         if (!isGeneratedClass(type))
@@ -1603,7 +1486,12 @@ public final class Reflect {
      * @return array of enum values */
     @SuppressWarnings("unchecked")
     static <T> T[] getEnumConstants(Class<T> enm) {
-        return Stream.of(enm.getFields())
+        return getEnumConstants(enm, enm.getFields());
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> T[] getEnumConstants(Class<T> enm, Field[] fields) {
+        T[] constants = Stream.of(fields)
                 .filter(Field::isEnumConstant)
                 .map(f -> {
             try {
@@ -1614,6 +1502,8 @@ public final class Reflect {
         })
         .filter(Objects::nonNull)
         .toArray(len -> (T[]) Array.newInstance(enm, len));
+        Arrays.sort(constants, (a, b) -> Integer.compare(((Enum<?>) a).ordinal(), ((Enum<?>) b).ordinal()));
+        return constants;
     }
 
     /** Find the type of an object. */

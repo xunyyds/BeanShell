@@ -297,11 +297,13 @@ public interface ParserConstants {
   /** Labeled token 148 kind. */
   int HOOK = 148;
   /** Labeled token 149 kind. */
-  int COLON = 149;
+  int COLONCOLON = 149;
   /** Labeled token 150 kind. */
-  int ELLIPSIS = 150;
+  int COLON = 150;
   /** Labeled token 151 kind. */
-  int AT_NAME = 151;
+  int ELLIPSIS = 151;
+  /** Labeled token 152 kind. */
+  int AT_NAME = 152;
 
   /** Lexical state 0. */
   int DEFAULT = 0;
@@ -465,12 +467,13 @@ public interface ParserConstants {
     /* 146 */ "<NULLCOALESCE>",
     /* 147 */ "<ELVIS>",
     /* 148 */ "<HOOK>",
-    /* 149 */ "<COLON>",
-    /* 150 */ "<ELLIPSIS>",
-    /* 151 */ "<AT_NAME>",
-    /* 152 */ "\"?.\"",
-    /* 153 */ "\"default:\"",
+    /* 149 */ "<COLONCOLON>",
+    /* 150 */ "<COLON>",
+    /* 151 */ "<ELLIPSIS>",
+    /* 152 */ "<AT_NAME>",
+    /* 153 */ "\"?.\"",
+    /* 154 */ "\"default:\"",
   };
 }
 
-/* JavaCC - OriginalChecksum=4a30e1c6db66d2b033c656434188bea2 (do not edit this line) */
+/* JavaCC - OriginalChecksum=41011d89138c6cda0393e609151de5a2 (do not edit this line) */

@@ -108,9 +108,14 @@ class BSHPrimaryExpression extends SimpleNode
 
         Object obj = jjtGetChild(0);
 
-        for( int i=1; i < jjtGetNumChildren(); i++ )
-            obj = ((BSHPrimarySuffix) jjtGetChild(i)).doSuffix(
-                obj, toLHS, callstack, interpreter, result);
+        for( int i=1; i < jjtGetNumChildren(); i++ ) {
+            BSHPrimarySuffix suffix = (BSHPrimarySuffix) jjtGetChild(i);
+            if ( suffix.operation == BSHPrimarySuffix.METHODREF
+                    && i != jjtGetNumChildren() - 1 )
+                throw new EvalError("Method Reference must be the last suffix!",
+                    suffix, callstack );
+            obj = suffix.doSuffix(obj, toLHS, callstack, interpreter, result);
+        }
 
         /*
             If the result is a Node eval() it to an object or LHS
@@ -149,4 +154,3 @@ class BSHPrimaryExpression extends SimpleNode
         return obj;
     }
 }
-

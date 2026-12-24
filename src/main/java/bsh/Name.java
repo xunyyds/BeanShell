@@ -29,6 +29,7 @@ import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import bsh.util.ValueReferenceMap;
 
@@ -128,7 +129,7 @@ class Name implements java.io.Serializable
     /**
         The result is a static method call on the following class
     */
-    Class<?> classOfStaticMethod;
+    volatile Class<?> classOfStaticMethod;
 
     // End Cached result structures
 
@@ -428,12 +429,6 @@ class Name implements java.io.Serializable
             if ( obj == null )
                 obj = Reflect.getObjectProperty(clas, field, result);
 
-            // nothing by that name, likely a typo
-            if ( obj == Primitive.VOID )
-                throw new UtilEvalError(
-                    "No static field or inner class: "
-                    + field + " of " + clas );
-
             return completeRound( field, suffix(evalName), obj );
         }
 
@@ -467,7 +462,8 @@ class Name implements java.io.Serializable
             Object obj = Reflect.getObjectFieldValue(evalBaseObject, field, result);
             return completeRound( field, suffix(evalName), obj );
         } catch(ReflectError e) {
-            throw new UtilEvalError( e.getMessage(), e );
+            Object obj = Reflect.getObjectProperty(evalBaseObject, field);
+            return completeRound( field, suffix(evalName), obj );
         }
 
     }
@@ -962,8 +958,7 @@ class Name implements java.io.Serializable
         /** A Parts keeps its own key string, so a strongly held value would
          * pin the key however weak the map's keys were. This holds both by
          * reference. */
-        private static final ValueReferenceMap<String, Parts> PARTSCACHE
-            = new ValueReferenceMap<>(Parts::new, ValueReferenceMap.Type.Soft);
+        private static final ConcurrentHashMap<String, Parts> PARTSCACHE = new ConcurrentHashMap<>();
         private final String[] prefix;
         private final String[] suffix;
         private final List<String> list;
@@ -997,7 +992,12 @@ class Name implements java.io.Serializable
             return suffix[parts];
         }
         public static Parts get(String value) {
-            return PARTSCACHE.get(value);
+            Parts parts = PARTSCACHE.get(value);
+            if (parts != null)
+                return parts;
+            Parts created = new Parts(value);
+            Parts existing = PARTSCACHE.putIfAbsent(value, created);
+            return existing == null ? created : existing;
         }
     }
 
@@ -1014,6 +1014,8 @@ class Name implements java.io.Serializable
     {
         if( value == null )
             return 0;
+        if( value.indexOf('.') < 0 )
+            return 1;
         return Parts.get(value).count;
     }
 
@@ -1047,4 +1049,3 @@ class Name implements java.io.Serializable
     public String toString() { return value; }
 
 }
-

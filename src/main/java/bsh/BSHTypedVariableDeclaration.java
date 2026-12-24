@@ -30,7 +30,7 @@ package bsh;
 class BSHTypedVariableDeclaration extends SimpleNode {
     private static final long serialVersionUID = 1L;
     public Modifiers modifiers = new Modifiers(Modifiers.FIELD);
-    private BSHVariableDeclarator[] bvda;
+    private volatile BSHVariableDeclarator[] bvda;
 
     BSHTypedVariableDeclaration(int id) { super(id); }
 
@@ -47,16 +47,18 @@ class BSHTypedVariableDeclaration extends SimpleNode {
 
     BSHVariableDeclarator [] getDeclarators()
     {
-        if (null != bvda)
-            return bvda;
+        BSHVariableDeclarator [] cached = bvda;
+        if (null != cached)
+            return cached;
         int n = jjtGetNumChildren();
         int start=1;
-        bvda = new BSHVariableDeclarator[ n-start ];
+        BSHVariableDeclarator [] declarators = new BSHVariableDeclarator[ n-start ];
         for (int i = start; i < n; i++)
         {
-            bvda[i-start] = (BSHVariableDeclarator)jjtGetChild(i);
+            declarators[i-start] = (BSHVariableDeclarator)jjtGetChild(i);
         }
-        return bvda;
+        bvda = declarators;
+        return declarators;
     }
 
     /**

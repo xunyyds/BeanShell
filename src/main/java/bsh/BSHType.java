@@ -92,7 +92,7 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
         else
         {
             String clasName = ((BSHAmbiguousName)node).text;
-            String innerClass = callstack.top().importedClasses.get(clasName);
+            String innerClass = callstack.top().getImportedClassName(clasName);
 
             Class<?> clas = null;
             if ( innerClass == null ) try {

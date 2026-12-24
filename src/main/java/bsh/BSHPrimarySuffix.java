@@ -33,6 +33,7 @@ class BSHPrimarySuffix extends SimpleNode
 {
     public static final int
         CLASS = 6,
+        METHODREF = 7,
         INDEX = 1,
         NAME = 2,
         PROPERTY = 3,
@@ -84,6 +85,13 @@ class BSHPrimarySuffix extends SimpleNode
                 throw new EvalException(
                     "Attempt to use .class suffix on non class.",
                     this, callstack );
+        if ( operation == METHODREF && obj instanceof BSHType ) {
+            if ( toLHS )
+                throw new EvalException("Can't assign to a method reference", this, callstack);
+            Class<?> type = ((BSHType)obj).getType(callstack, interpreter);
+            return BshLambda.fromMethodReference(this, type, field,
+                interpreter.getClassManager());
+        }
 
         /*
             Evaluate our prefix if it needs evaluating first.
@@ -129,6 +137,15 @@ class BSHPrimarySuffix extends SimpleNode
 
                 case PROPERTY:
                     return doProperty( toLHS, obj, callstack, interpreter, result );
+
+                case METHODREF:
+                    if ( toLHS )
+                        throw new EvalException("Can't assign to a method reference", this, callstack);
+                    if ( obj == null || obj == Primitive.NULL || obj == Primitive.VOID )
+                        throw new EvalException("Cannot make a method reference on "
+                            + obj + ": " + field, this, callstack);
+                    return BshLambda.fromMethodReference(this, obj, field,
+                        interpreter.getClassManager());
 
                 case NEW:
                     return doNewInner(obj, toLHS, callstack, interpreter);
@@ -462,4 +479,3 @@ class BSHPrimarySuffix extends SimpleNode
         return super.toString() + ":NO OPERATION";
     }
 }
-

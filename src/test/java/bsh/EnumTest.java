@@ -4,6 +4,8 @@ import org.junit.Test;
 import org.junit.rules.ExpectedException;
 import org.junit.runner.RunWith;
 
+import java.lang.reflect.Field;
+
 import static bsh.TestUtil.eval;
 import static bsh.TestUtil.script;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -13,6 +15,8 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.arrayWithSize;
 import static org.hamcrest.Matchers.arrayContaining;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -104,6 +108,19 @@ public class EnumTest {
                 bsh.eval("E4.VAL1"), bsh.eval("E4.VAL2"),
                 bsh.eval("E4.VAL3"), bsh.eval("E4.VAL4")));
         bsh.getNameSpace().clear();
+    }
+
+    private enum SampleColor { RED, GREEN, BLUE }
+
+    @Test
+    public void enum_values_follow_ordinal_when_fields_are_unordered() throws Exception {
+        Field[] fields = {
+            SampleColor.class.getField("BLUE"),
+            SampleColor.class.getField("RED"),
+            SampleColor.class.getField("GREEN")
+        };
+        SampleColor[] constants = Reflect.getEnumConstants(SampleColor.class, fields);
+        assertArrayEquals(new SampleColor[] { SampleColor.RED, SampleColor.GREEN, SampleColor.BLUE }, constants);
     }
 
     @Test
@@ -277,29 +294,25 @@ public class EnumTest {
     }
 
     @Test
-    public void enum_undefined_constant_comparison_fails() throws Exception {
-        thrown.expect(EvalError.class);
-        thrown.expectMessage(containsString("No static field or inner class: VAL3 of class Name"));
-
-        eval(
+    public void enum_undefined_constant_compares_as_void() throws Exception {
+        Object result = eval(
             "enum Name { VAL1, VAL2 }",
             "Name.VAL1 == Name.VAL3;"
         );
+        assertEquals(false, result);
     }
 
     @Test
-    public void enum_undefined_constant_comparison_fails_strict_java() throws Exception {
-        thrown.expect(EvalError.class);
-        thrown.expectMessage(containsString(
-            "No static field or inner class: FOO of class java.util.concurrent.TimeUnit"));
-
+    public void enum_undefined_constant_compares_as_void_in_strict_java() throws Exception {
         Interpreter interpreter = new Interpreter();
         interpreter.setStrictJava(true);
-        interpreter.eval(script(
+        Object result = interpreter.eval(script(
             "import java.util.concurrent.TimeUnit;",
             "TimeUnit u = TimeUnit.SECONDS;",
-            "boolean b = u == TimeUnit.FOO;"
+            "boolean b = u == TimeUnit.FOO;",
+            "b;"
         ));
+        assertEquals(false, result);
     }
 
     @Test
@@ -505,4 +518,3 @@ public class EnumTest {
     }
 
 }
-

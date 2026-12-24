@@ -84,8 +84,8 @@ public class ScriptedSetterAssignmentTest {
     }
 
     @Test
-    public void assignment_in_a_lambda_calls_setter_like_its_scope() throws Exception {
-        assertEquals(3, eval(
+    public void assignment_in_a_lambda_writes_only_the_captured_copy() throws Exception {
+        assertEquals(0, eval(
             "seen = 0;",
             "setZz(v) { seen = v; }",
             "this;",

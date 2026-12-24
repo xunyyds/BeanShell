@@ -13,7 +13,6 @@ import java.io.IOException;
 
 public class DexClassLoaderHelper {
     private final DexOptions dexOptions = new DexOptions();
-    private final DxContext dxContext = new DxContext();
     private final CfOptions cfOptions = new CfOptions();
 
     public DexClassLoaderHelper() {
@@ -23,6 +22,7 @@ public class DexClassLoaderHelper {
     public byte[] convertClassToDex(String name, byte[] classCode) throws IOException {
         String classFilePath = String.format("%s.class", name.replace('.', '/'));
         try (ByteArrayOutputStream byteStream = new ByteArrayOutputStream()) {
+            DxContext dxContext = new DxContext();
             DirectClassFile directClassFile = new DirectClassFile(classCode, classFilePath, true);
             directClassFile.setAttributeFactory(StdAttributeFactory.THE_ONE);
             DexFile dexFile = new DexFile(dexOptions);

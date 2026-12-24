@@ -761,6 +761,7 @@ TOKEN : /* OPERATORS */
 | < NULLCOALESCE: "??" >
 | < ELVIS: "?:" >
 | < HOOK: "?" >
+| < COLONCOLON: "::" >
 | < COLON: ":" >
 | < ELLIPSIS: "..." >
 }
@@ -1308,6 +1309,9 @@ void PrimaryPrefix() : { }
   LOOKAHEAD( Type() "." "class" )
     Type()
 |
+  LOOKAHEAD( Type() "::" "new" )
+    Type()
+|
   AmbiguousName()
 
 /*
@@ -1350,6 +1354,17 @@ void PrimarySuffix() #PrimarySuffix :
 |
   "{" Expression() "}" {
         jjtThis.operation = BSHPrimarySuffix.PROPERTY;
+    }
+|
+  LOOKAHEAD(2)
+  "::" t = <IDENTIFIER> {
+        jjtThis.operation = BSHPrimarySuffix.METHODREF;
+        jjtThis.field = t.image;
+    }
+|
+  "::" "new" {
+        jjtThis.operation = BSHPrimarySuffix.METHODREF;
+        jjtThis.field = "new";
     }
 /*  For inner classes */
 |

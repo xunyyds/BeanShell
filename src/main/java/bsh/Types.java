@@ -26,7 +26,10 @@
 
 package bsh;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
+import java.lang.FunctionalInterface;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.AbstractMap.SimpleEntry;
@@ -44,6 +47,30 @@ import java.util.Map.Entry;
 
 */
 class Types {
+
+    static boolean isObjectMethod(Method m) {
+        String name = m.getName();
+        int paramCount = m.getParameterCount();
+        if (paramCount == 0) return name.equals("hashCode") || name.equals("toString");
+        if (paramCount == 1)
+            return name.equals("equals") && m.getParameterTypes()[0] == Object.class;
+        return false;
+    }
+
+    public static boolean isFunctionalInterface(Class<?> clas) {
+        if (clas == null || !clas.isInterface()) return false;
+        if (clas.getAnnotation(FunctionalInterface.class) != null) return true;
+        int abstractCount = 0;
+        for (Method m : clas.getMethods()) {
+            if (Modifier.isAbstract(m.getModifiers())
+                    && !isObjectMethod(m)
+                    && !m.isBridge()
+                    && !m.isSynthetic()) {
+                abstractCount++;
+            }
+        }
+        return abstractCount == 1;
+    }
 
     /** a uniquely typed Map.Entry which used solely for the purpose
      * of building map expressions and identifiable as Types.MapEntry. */
@@ -159,12 +186,8 @@ class Types {
         return types;
     }
 
-    /** Type of a call argument for overload resolution: as getType, except a
-     * lambda is typed by its arity marker, since resolution never sees values.
-     * @param arg the argument value
-     * @return the argument's lookup type */
     static Class<?> getArgumentType( Object arg ) {
-        return arg instanceof BshLambda ? ((BshLambda) arg).marker() : getType(arg);
+        return getType(arg);
     }
 
     /** Find the type of an object.
@@ -198,7 +221,9 @@ class Types {
             return null;
         if ( arg instanceof Primitive && !boxed )
             return ((Primitive) arg).getType();
-       return Primitive.unwrap(arg).getClass();
+        if ( arg instanceof BshLambda )
+            return ((BshLambda) arg).dummyType;
+        return Primitive.unwrap(arg).getClass();
     }
 
     /**
@@ -208,34 +233,31 @@ class Types {
      indicating a loose type and matching anything.
      */
     /* Should check for strict java here and limit to isJavaAssignable() */
+    static boolean isAssignable( Class<?> from, Class<?> to, int round ) {
+        if ( Types.isFunctionalInterface(to) && BshLambda.isAssignable(from, to, round) )
+            return true;
+        switch ( round ) {
+            case JAVA_BASE_ASSIGNABLE:
+                return isJavaBaseAssignable(to, from);
+            case JAVA_BOX_TYPES_ASSIGABLE:
+                return isJavaBoxTypesAssignable(to, from);
+            case BSH_ASSIGNABLE:
+                return isBshAssignable(to, from);
+            case JAVA_VARARGS_ASSIGNABLE:
+                return false;
+            default:
+                throw new InterpreterError("bad case");
+        }
+    }
+
     static boolean isSignatureAssignable( Class<?>[] from, Class<?>[] to, int round )
     {
         if ( round != JAVA_VARARGS_ASSIGNABLE && from.length != to.length )
             return false;
-
-        switch ( round )
-        {
-            case JAVA_BASE_ASSIGNABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isJavaBaseAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
-            case JAVA_BOX_TYPES_ASSIGABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isJavaBoxTypesAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
-            case JAVA_VARARGS_ASSIGNABLE:
+        for ( int i=0; i<from.length; i++ )
+            if ( !isAssignable(from[i], to[i], round) )
                 return false;
-                // return isSignatureVarargsAssignable( from, to );
-            case BSH_ASSIGNABLE:
-                for( int i=0; i<from.length; i++ )
-                    if ( !isBshAssignable( to[i], from[i] ) )
-                        return false;
-                return true;
-            default:
-                throw new InterpreterError("bad case");
-        }
+        return true;
     }
 
     /**
@@ -322,11 +344,6 @@ class Types {
     */
     public static boolean isJavaBaseAssignable( Class<?> lhsType, Class<?> rhsType )
     {
-        // A lambda matches a functional interface of its arity here, so its other
-        // arguments keep Java rules; Object takes it only in BSH_ASSIGNABLE.
-        if ( BshLambda.isLambdaMarker(rhsType) )
-            return BshLambda.isFunctionalTarget(lhsType, rhsType);
-
         /*
             Assignment to loose type, defer to bsh extensions
             Note: we could shortcut this here:
@@ -365,10 +382,6 @@ class Types {
     static boolean isJavaBoxTypesAssignable(
         Class<?> lhsType, Class<?> rhsType )
     {
-        // See isJavaBaseAssignable: must precede the Object shortcut below.
-        if ( BshLambda.isLambdaMarker(rhsType) )
-            return BshLambda.isFunctionalTarget(lhsType, rhsType);
-
         // Assignment to loose type... defer to bsh extensions
         if ( lhsType == null )
             return false;
@@ -607,10 +620,6 @@ class Types {
             return checkOnly ? VALID_CAST :
                 fromValue;
 
-        // Before the primitive branches, which would accept any object for boolean.
-        if ( fromType == BshLambda.class || BshLambda.isLambdaMarker(fromType) )
-            return BshLambda.castLambda( toType, fromType, fromValue, checkOnly );
-
         if ( null != fromType && fromType.isArray() )
             if ( operation == Types.CAST
                     || Collection.class.isAssignableFrom(toType) )
@@ -679,6 +688,14 @@ class Types {
                 toType, fromType, (Primitive)fromValue, checkOnly, operation );
         }
 
+        if ( Types.isFunctionalInterface(toType) ) {
+            if ( fromValue != null && fromValue.getClass().getName().contains("BshLambdaGenerated") ) {
+                return fromValue;
+            } else if ( fromValue instanceof BshLambda ) {
+                return ((BshLambda) fromValue).convertTo(toType);
+            }
+        }
+
         // If type already assignable no cast necessary
         // We do this last to allow various errors above to be caught.
         // e.g cast Primitive.Void to Object would pass this
@@ -688,7 +705,6 @@ class Types {
             return checkOnly ? VALID_CAST
                 : Reflect.isGeneratedClass(toType) && !toType.isInterface()
                     && !Proxy.isProxyClass(fromType)
-                    && !BshLambda.isWrapperClass(fromType)
                 ? Reflect.getClassInstanceThis(fromValue, toType)
                 : fromValue;
 

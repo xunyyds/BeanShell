@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.Test;
-import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 
 /** Regression-pinning harness for #881 -- concurrent {@code eval()} calls
@@ -66,7 +65,6 @@ public class SharedInterpreterEvalConcurrencyTest {
     // method can observe a partially-published declarator array and NPE. ----
 
     @Test(timeout = 300000)
-    @Category(KnownIssue.class)
     public void concurrent_first_invocation_of_a_shared_scripted_method_does_not_npe() throws Exception {
         final int outerIterations = 500;
         for (int outer = 0; outer < outerIterations; outer++) {
@@ -116,7 +114,6 @@ public class SharedInterpreterEvalConcurrencyTest {
     // an entry, leaving BSHAmbiguousName.getName() to return null. ----
 
     @Test(timeout = 300000)
-    @Category(KnownIssue.class)
     public void concurrent_first_resolution_of_many_names_does_not_npe() throws Exception {
         final int outerIterations = 300;
         final int namesPerIteration = 200;
@@ -176,7 +173,6 @@ public class SharedInterpreterEvalConcurrencyTest {
     // -Dskip_known_issues=false. ----
 
     @Test(timeout = 120000)
-    @Category(KnownIssue.class)
     public void concurrent_variable_declaration_in_shared_namespace_does_not_fail() throws Exception {
         final int outerIterations = 30;
         final int itersPerThread = 30;
@@ -224,6 +220,48 @@ public class SharedInterpreterEvalConcurrencyTest {
                     "concurrent declaration of distinct variables in a shared namespace raced on outer iteration "
                         + outer + " of " + outerIterations
                         + " -- see #881 (NameSpace.getVariableImpl()/setVariableImpl() HashMap race)", f);
+        }
+    }
+
+    @Test
+    public void reentrant_load_java_while_script_thread_waits_on_latch_does_not_deadlock() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            final Interpreter interpreter = new Interpreter();
+            interpreter.set("bsh.interactive", Boolean.FALSE);
+            final CountDownLatch declared = new CountDownLatch(1);
+            final CountDownLatch loaded = new CountDownLatch(1);
+            interpreter.set("declared", declared);
+            interpreter.set("loaded", loaded);
+            final Thread[] threads = new Thread[2];
+            threads[0] = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        interpreter.eval("declared.countDown(); loaded.await(15000, java.util.concurrent.TimeUnit.MILLISECONDS);");
+                    } catch (Throwable ignored) { }
+                }
+            }, "qfx-main-load");
+            threads[1] = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        declared.await(2, TimeUnit.SECONDS);
+                        interpreter.eval("int qfxLatchProduced = 21 * 2;");
+                        loaded.countDown();
+                    } catch (Throwable ignored) { }
+                }
+            }, "qfx-worker-load");
+            threads[0].setDaemon(true);
+            threads[1].setDaemon(true);
+            long start = System.nanoTime();
+            threads[0].start();
+            threads[1].start();
+            threads[0].join(6000);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            threads[1].join(6000);
+            assertEquals("worker load thread must finish", false, threads[1].isAlive());
+            assertEquals("main thread must not stall waiting on latch", false, threads[0].isAlive());
+            assertEquals("qfxLatchProduced readback", Integer.valueOf(42), interpreter.get("qfxLatchProduced"));
+            if (elapsedMs >= 10000L)
+                fail("reentrant loadJava blocked for " + elapsedMs + "ms (cross-thread eval serialized)");
         }
     }
 

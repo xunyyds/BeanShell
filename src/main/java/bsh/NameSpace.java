@@ -32,8 +32,10 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Stack;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
@@ -72,19 +74,19 @@ public class NameSpace
     /** The variables. */
     private Map<String, Variable> variables = new ConcurrentHashMap<>();
     /** The methods. */
-    private Map<String, List<BshMethod>> methods = new ConcurrentHashMap<>();
+    private volatile Map<String, List<BshMethod>> methods;
     /** The imported classes. */
-    protected Map<String, String> importedClasses = new ConcurrentHashMap<>();
+    protected volatile Map<String, String> importedClasses;
     /** The imported packages. */
-    private List<String> importedPackages = new CopyOnWriteArrayList<>();
+    private volatile List<String> importedPackages;
     /** The imported commands. */
-    private List<String> importedCommands = new CopyOnWriteArrayList<>();
+    private volatile List<String> importedCommands;
     /** The imported objects. */
-    private List<Object> importedObjects = new CopyOnWriteArrayList<>();
+    private volatile List<Object> importedObjects;
     /** The imported static. */
-    private List<Class<?>> importedStatic = new CopyOnWriteArrayList<>();
+    private volatile List<Class<?>> importedStatic;
     /** The name source listeners. */
-    private List<NameSource.Listener> nameSourceListeners = new CopyOnWriteArrayList<>();
+    private volatile List<NameSource.Listener> nameSourceListeners;
     /** The package name. */
     private String packageName;
     /** The class manager. */
@@ -92,6 +94,7 @@ public class NameSpace
     /** The this reference. */
     // See notes in getThis()
     private This thisReference;
+    private volatile boolean cleared;
     /** Name resolver objects. */
     private Map<String, Name> names = new ConcurrentHashMap<>();
     /** The node associated with the creation of this namespace. This is used
@@ -115,7 +118,7 @@ public class NameSpace
      * getClass() (taking into account imports). Only unqualified class names
      * are cached here (those which might be imported). Qualified names are
      * always absolute and are cached by BshClassManager. */
-    private transient Map<String, Class<?>> classCache = new ConcurrentHashMap<>();
+    private transient volatile Map<String, Class<?>> classCache;
     /** Held while a command script's top-level code runs. Process-wide so nested loads
      * across parent and child namespaces cannot deadlock each other. */
     private static final ReentrantLock commandLoadLock = new ReentrantLock();
@@ -213,8 +216,9 @@ public class NameSpace
      * block-namespace implementation detail.
      * @return the display name */
     String getDisplayName() {
-        int idx = this.nsName == null ? -1 : this.nsName.indexOf('/');
-        return idx < 0 ? this.nsName : this.nsName.substring(0, idx);
+        final String name = getName();
+        int idx = name == null ? -1 : name.indexOf('/');
+        return idx < 0 ? name : name.substring(0, idx);
     }
 
     /** Set the node associated with the creation of this namespace. This is
@@ -492,7 +496,8 @@ public class NameSpace
     */
     public String [] getMethodNames()
     {
-        return this.methods.keySet().stream().toArray(String[]::new);
+        final Map<String, List<BshMethod>> m = this.methods;
+        return m == null ? new String[0] : m.keySet().stream().toArray(String[]::new);
     }
 
     /** Get the methods defined in this namespace. (This does not show methods
@@ -500,7 +505,8 @@ public class NameSpace
      * getDeclaredMethods()
      * @return the methods */
     public BshMethod[] getMethods() {
-        return this.methods.values().stream()
+        final Map<String, List<BshMethod>> m = this.methods;
+        return m == null ? new BshMethod[0] : m.values().stream()
                 .flatMap(v -> v.stream()).toArray(BshMethod[]::new);
     }
 
@@ -590,8 +596,10 @@ public class NameSpace
     public BshClassManager getClassManager() {
         if (this.classManager != null)
             return this.classManager;
-        if (this.parent != null && this.parent != JAVACODE)
-            return this.parent.getClassManager();
+        if (this.parent != null && this.parent != JAVACODE) {
+            this.classManager = this.parent.getClassManager();
+            return this.classManager;
+        }
         this.setClassManager(BshClassManager
                 .createClassManager(null/* interp */));
         // Interpreter.debug("No class manager namespace:" +this);
@@ -679,13 +687,16 @@ public class NameSpace
      * @param recurse the recurse
      * @return the Variable value or null if it is not defined
      * @throws UtilEvalError the util eval error */
+    boolean hasLocalVariable(final String name) {
+        return this.variables.get(name) != null;
+    }
+
     protected Variable getVariableImpl(final String name, final boolean recurse)
             throws UtilEvalError {
-        Variable var = null;
-        if (this.variables.containsKey(name))
-            return this.variables.get(name);
-        else
-            var = this.getImportedVar(name);
+        Variable var = this.variables.get(name);
+        if (var != null)
+            return var;
+        var = this.getImportedVar(name);
         // try parent
         if (recurse && var == null && this.parent != null)
             var = this.parent.getVariableImpl(name, recurse);
@@ -693,8 +704,7 @@ public class NameSpace
     }
 
     protected void setVariableImpl(Variable var) {
-        if (!this.variables.containsKey(var.getName()))
-            this.variables.put(var.getName(), var);
+        this.variables.putIfAbsent(var.getName(), var);
     }
     /*
         Get variables declared in this namespace.
@@ -787,7 +797,7 @@ public class NameSpace
      * @see Interpreter#eval(String) */
     public void setMethod(BshMethod method) {
         String name = method.getName();
-        List<BshMethod> overloaded = this.methods.computeIfAbsent(name,
+        List<BshMethod> overloaded = methodsMap().computeIfAbsent(name,
                 key -> new CopyOnWriteArrayList<>());
         overloaded.remove(method);
         overloaded.add(0, method);
@@ -827,8 +837,12 @@ public class NameSpace
         // Get import first. Enum blocks may override class methods.
         if (this.isClass && !this.isEnum && !declaredOnly)
             method = this.getImportedMethod(name, sig);
-        if (method == null && this.methods.containsKey(name))
-            method = Reflect.findMostSpecificBshMethod(sig, methods.get(name));
+        if (method == null) {
+            final Map<String, List<BshMethod>> m = this.methods;
+            final List<BshMethod> bshMethods = m == null ? null : m.get(name);
+            if (bshMethods != null)
+                method = Reflect.findMostSpecificBshMethod(sig, bshMethods);
+        }
         if (method == null && !this.isClass && !declaredOnly)
             method = this.getImportedMethod(name, sig);
         // try parent
@@ -840,15 +854,16 @@ public class NameSpace
     /** Import a class name. Subsequent imports override earlier ones
      * @param name the name */
     public void importClass(final String name) {
-        this.importedClasses.put(Name.suffix(name, 1), name);
+        importedClasses().put(Name.suffix(name, 1), name);
         this.nameSpaceChanged();
     }
 
     /** subsequent imports override earlier ones.
      * @param name the name */
     public void importPackage(final String name) {
-        this.importedPackages.remove(name);
-        this.importedPackages.add(0, name);
+        final List<String> list = importedPackagesList();
+        list.remove(name);
+        list.add(0, name);
         this.nameSpaceChanged();
     }
 
@@ -867,8 +882,9 @@ public class NameSpace
         // remove trailing (but preserve case of simple "/")
         if (name.length() > 1 && name.endsWith("/"))
             name = name.substring(0, name.length() - 1);
-        this.importedCommands.remove(name);
-        this.importedCommands.add(0, name);
+        final List<String> list = importedCommandsList();
+        list.remove(name);
+        list.add(0, name);
         this.nameSpaceChanged();
     }
 
@@ -899,7 +915,7 @@ public class NameSpace
         Interpreter.debug("Get command: ", name);
         final BshClassManager bcm = interpreter.getClassManager();
         // loop backwards for precedence
-        for (final String path : this.importedCommands) {
+        for (final String path : nonNullList(this.importedCommands)) {
             String scriptPath;
             if (path.equals("/"))
                 scriptPath = path + name + ".bsh";
@@ -937,14 +953,14 @@ public class NameSpace
     protected BshMethod getImportedMethod(final String name, final Class<?>[] sig)
             throws UtilEvalError {
         // Try object imports
-        for (final Object object : this.importedObjects) {
+        for (final Object object : nonNullList(this.importedObjects)) {
             final Invocable method = Reflect.resolveJavaMethod(
                    object.getClass(), name, sig, false/* onlyStatic */);
             if (method != null)
                 return new BshMethod(method, object);
         }
         // Try static imports
-        for (final Class<?> stat : this.importedStatic) {
+        for (final Class<?> stat : nonNullList(this.importedStatic)) {
             final Invocable method = Reflect.resolveJavaMethod(
                     stat, name, sig, true/* onlyStatic */);
             if (method != null)
@@ -960,7 +976,7 @@ public class NameSpace
     protected Variable getImportedVar(final String name) throws UtilEvalError {
         Variable var = null;
         // Try object imports
-        for (final Object object : this.importedObjects) {
+        for (final Object object : nonNullList(this.importedObjects)) {
             final Invocable field = Reflect.resolveJavaField(object.getClass(),
                     name, false/* onlyStatic */);
             if (field != null)
@@ -980,7 +996,7 @@ public class NameSpace
             }
         }
         // Try static imports
-        for (final Class<?> stat : this.importedStatic) {
+        for (final Class<?> stat : nonNullList(this.importedStatic)) {
             // a class's own instance fields can't be reached from its
             // static context, but an import static just skips them
             final Invocable field = Reflect.resolveJavaField(stat,
@@ -1039,7 +1055,7 @@ public class NameSpace
      * @param name the name
      * @param c the c */
     void cacheClass(final String name, final Class<?> c) {
-        this.classCache.put(name, c);
+        classCacheMap().put(name, c);
     }
 
     /** Load a class through this namespace taking into account imports. The
@@ -1075,8 +1091,10 @@ public class NameSpace
     private Class<?> getClassImpl(final String name) throws UtilEvalError {
         Class<?> c = null;
         // Check the cache
-        if (this.classCache.containsKey(name))
-            return this.classCache.get(name);
+        final Map<String, Class<?>> cc = this.classCache;
+        final Class<?> cached = cc == null ? null : cc.get(name);
+        if (cached != null)
+            return cached;
         // Unqualified (simple, non-compound) name
         final boolean unqualifiedName = !Name.isCompound(name);
         // Unqualified name check imported
@@ -1107,7 +1125,8 @@ public class NameSpace
      * @throws UtilEvalError the util eval error */
     private Class<?> getImportedClassImpl(final String name) throws UtilEvalError {
         // Try explicitly imported class, e.g. import foo.Bar;
-        String fullname = this.importedClasses.get(name);
+        final Map<String, String> imc = this.importedClasses;
+        String fullname = imc == null ? null : imc.get(name);
         // not sure if we should really recurse here for explicitly imported
         // class in parent...
         if (fullname != null) {
@@ -1140,7 +1159,7 @@ public class NameSpace
         }
         /* Try imported packages, e.g. "import foo.bar.*;" in reverse order of
          * import... (give later imports precedence...) */
-        for (final String s: this.importedPackages) {
+        for (final String s: nonNullList(this.importedPackages)) {
             final Class<?> c = this.classForName(s + "." + name);
             if (c != null)
                 return c;
@@ -1188,7 +1207,7 @@ public class NameSpace
      * names in this space.
      * @param listener the listener */
     public void addNameSourceListener(final NameSource.Listener listener) {
-        this.nameSourceListeners.add(listener);
+        nameSourceListenersList().add(listener);
     }
 
     /**
@@ -1392,7 +1411,8 @@ public class NameSpace
 
     /** Clear all cached classes and names. */
     public void nameSpaceChanged() {
-        this.classCache.clear();
+        if (this.classCache != null)
+            this.classCache.clear();
         this.names.clear();
     }
 
@@ -1453,9 +1473,12 @@ public class NameSpace
      * @param ambigname the ambigname
      * @return the name resolver */
     Name getNameResolver(final String ambigname) {
-        if (!this.names.containsKey(ambigname))
-            this.names.put(ambigname, new Name(this, ambigname));
-        return this.names.get(ambigname);
+        final Name cached = this.names.get(ambigname);
+        if (cached != null)
+            return cached;
+        final Name created = new Name(this, ambigname);
+        final Name existing = this.names.putIfAbsent(ambigname, created);
+        return existing != null ? existing : created;
     }
 
     /** Gets the invocation line.
@@ -1493,16 +1516,123 @@ public class NameSpace
      * namespace is the root, it will be reset to the default imports.
      * @see #loadDefaultImports() */
     public void clear() {
+        this.cleared = true;
         this.variables.clear();
-        this.methods.clear();
-        this.importedClasses.clear();
-        this.importedPackages.clear();
-        this.importedCommands.clear();
-        this.importedObjects.clear();
+        if (this.methods != null) this.methods.clear();
+        if (this.importedClasses != null) this.importedClasses.clear();
+        if (this.importedPackages != null) this.importedPackages.clear();
+        if (this.importedCommands != null) this.importedCommands.clear();
+        if (this.importedObjects != null) this.importedObjects.clear();
+        if (this.importedStatic != null) this.importedStatic.clear();
         if (this.parent == null)
             this.loadDefaultImports();
-        this.classCache.clear();
+        if (this.classCache != null)
+            this.classCache.clear();
         this.names.clear();
+    }
+
+    String getImportedClassName(final String name) {
+        final Map<String, String> m = importedClasses;
+        return m == null ? null : m.get(name);
+    }
+
+    private Map<String, List<BshMethod>> methodsMap() {
+        Map<String, List<BshMethod>> m = methods;
+        if (m == null) {
+            synchronized (this) {
+                m = methods;
+                if (m == null) methods = m = new ConcurrentHashMap<>();
+            }
+        }
+        return m;
+    }
+
+    private Map<String, String> importedClasses() {
+        Map<String, String> m = importedClasses;
+        if (m == null) {
+            synchronized (this) {
+                m = importedClasses;
+                if (m == null) importedClasses = m = new ConcurrentHashMap<>();
+            }
+        }
+        return m;
+    }
+
+    private List<String> importedPackagesList() {
+        List<String> l = importedPackages;
+        if (l == null) {
+            synchronized (this) {
+                l = importedPackages;
+                if (l == null) importedPackages = l = new CopyOnWriteArrayList<>();
+            }
+        }
+        return l;
+    }
+
+    private List<String> importedCommandsList() {
+        List<String> l = importedCommands;
+        if (l == null) {
+            synchronized (this) {
+                l = importedCommands;
+                if (l == null) importedCommands = l = new CopyOnWriteArrayList<>();
+            }
+        }
+        return l;
+    }
+
+    private List<Object> importedObjectsList() {
+        List<Object> l = importedObjects;
+        if (l == null) {
+            synchronized (this) {
+                l = importedObjects;
+                if (l == null) importedObjects = l = new CopyOnWriteArrayList<>();
+            }
+        }
+        return l;
+    }
+
+    private List<Class<?>> importedStaticList() {
+        List<Class<?>> l = importedStatic;
+        if (l == null) {
+            synchronized (this) {
+                l = importedStatic;
+                if (l == null) importedStatic = l = new CopyOnWriteArrayList<>();
+            }
+        }
+        return l;
+    }
+
+    private List<NameSource.Listener> nameSourceListenersList() {
+        List<NameSource.Listener> l = nameSourceListeners;
+        if (l == null) {
+            synchronized (this) {
+                l = nameSourceListeners;
+                if (l == null) nameSourceListeners = l = new CopyOnWriteArrayList<>();
+            }
+        }
+        return l;
+    }
+
+    private Map<String, Class<?>> classCacheMap() {
+        Map<String, Class<?>> m = classCache;
+        if (m == null) {
+            synchronized (this) {
+                m = classCache;
+                if (m == null) classCache = m = new ConcurrentHashMap<>();
+            }
+        }
+        return m;
+    }
+
+    private static <T> List<T> nonNullList(List<T> list) {
+        return list == null ? Collections.emptyList() : list;
+    }
+
+    boolean isClearedFromRoot() {
+        NameSpace root = this;
+        while (root.parent != null)
+            root = root.parent;
+        return root.cleared;
     }
 
     /** Import a compiled Java object's methods and variables into this
@@ -1513,16 +1643,18 @@ public class NameSpace
      * @param obj the obj Note: this impor pattern is becoming common... could
      *        factor it out into an importedObject List&lt;String&gt; class. */
     public void importObject(final Object obj) {
-        this.importedObjects.remove(obj);
-        this.importedObjects.add(0, obj);
+        final List<Object> list = importedObjectsList();
+        list.remove(obj);
+        list.add(0, obj);
         this.nameSpaceChanged();
     }
 
     /** Import static.
      * @param clas the clas */
     public void importStatic(final Class<?> clas) {
-        this.importedStatic.remove(clas);
-        this.importedStatic.add(0, clas);
+        final List<Class<?>> list = importedStaticList();
+        list.remove(clas);
+        list.add(0, clas);
         this.nameSpaceChanged();
     }
 
@@ -1623,6 +1755,19 @@ public class NameSpace
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    protected NameSpace toLambdaNameSpace() {
+        NameSpace lambdaNS = this.copy();
+        Stack<NameSpace> parents = new Stack<>();
+        for (NameSpace ns = this.parent; ns != null; ns = ns.parent) parents.add(ns);
+        while (!parents.isEmpty()) {
+            NameSpace parent = parents.pop();
+            if (parent.isClass || parent.isEnum) continue;
+            lambdaNS.variables.putAll(parent.variables);
+        }
+        lambdaNS.variables.replaceAll((k, v) -> v.clone());
+        return lambdaNS;
     }
 
 

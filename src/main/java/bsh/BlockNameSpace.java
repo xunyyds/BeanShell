@@ -105,10 +105,28 @@ class BlockNameSpace extends NameSpace
     /** Public constructor to create a non cached instance.
      * @param parent name space
      * @param blockId unique id for block */
+    private final int blockId;
+
     public BlockNameSpace( NameSpace parent, int blockId )
     {
-        super( parent, parent.getName()+ "/BlockNameSpace" + blockId );
+        super( parent, (String) null );
+        this.blockId = blockId;
         this.isMethod = parent.isMethod;
+    }
+
+    @Override
+    public String getName() {
+        String name = super.getName();
+        if (name == null) {
+            name = getParent().getName() + "/BlockNameSpace" + blockId;
+            setName(name);
+        }
+        return name;
+    }
+
+    @Override
+    String getDisplayName() {
+        return getParent().getDisplayName();
     }
 
     /**
@@ -157,10 +175,7 @@ class BlockNameSpace extends NameSpace
     */
     private boolean weHaveVar( String name )
     {
-        // super.variables.containsKey( name ) not any faster, I checked
-        try {
-            return super.getVariableImpl( name, false ) != null;
-        } catch ( UtilEvalError e ) { return false; }
+        return super.hasLocalVariable( name );
     }
 
     /** do we need this? */
