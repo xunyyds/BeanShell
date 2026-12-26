@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.xunyyds"
-version = "1.0.1"
+version = "1.0.3"
 
 extensions.configure<LibraryExtension> {
     namespace = "bsh"
