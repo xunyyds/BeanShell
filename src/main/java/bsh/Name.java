@@ -234,6 +234,10 @@ class Name implements java.io.Serializable
     private Object consumeNextObjectField(CallStack callstack, Interpreter interpreter,
             boolean forceClass, boolean autoAllocateThis, CallArguments.Result result)
             throws UtilEvalError {
+        final Parts curParts = (evalName != null && evalName.indexOf('.') >= 0)
+                ? Parts.get(evalName) : null;
+        final int curCount = curParts != null ? curParts.count
+                : (evalName == null ? 0 : 1);
         if (result != null) result.type = null;
         /*
             Is it a simple variable name?
@@ -241,7 +245,7 @@ class Name implements java.io.Serializable
             vs. imported class names (at least in the simple case - see
             tests/precedence1.bsh).  It should also speed things up a bit.
         */
-        if ( evalBaseObject == null && !isCompound(evalName) && !forceClass ) {
+        if ( evalBaseObject == null && curCount <= 1 && !forceClass ) {
             Object obj = resolveThisFieldReference(
                 callstack, namespace, interpreter, evalName, false );
 
@@ -256,7 +260,7 @@ class Name implements java.io.Serializable
             If we're just starting the eval of name (no base object)
             or we're evaluating relative to a This type reference check.
         */
-        String varName = prefix(evalName, 1);
+        String varName = prefixParts(evalName, curParts, 1);
         if ( ( evalBaseObject == null || evalBaseObject instanceof This  )
             && !forceClass )
         {
@@ -276,7 +280,7 @@ class Name implements java.io.Serializable
                 if (result != null) result.variable(evalBaseObject instanceof This
                         ? ((This) evalBaseObject).namespace : namespace, varName);
                 // Resolved the variable
-                return completeRound( varName, suffix(evalName), obj );
+                return completeRound( varName, suffixParts(evalName, curParts, curCount - 1), obj );
             }
         }
 
@@ -294,9 +298,9 @@ class Name implements java.io.Serializable
             Class<?> clas = null;
             int i = 1;
             String className = null;
-            for(; i <= countParts(evalName); i++)
+            for(; i <= curCount; i++)
             {
-                className = prefix(evalName, i);
+                className = prefixParts(evalName, curParts, i);
                 if ( (clas = namespace.getClass(className)) != null )
                     break;
             }
@@ -304,7 +308,7 @@ class Name implements java.io.Serializable
             if ( clas != null )  {
                 return completeRound(
                     className,
-                    suffix( evalName, countParts(evalName)-i ),
+                    suffixParts( evalName, curParts, curCount - i ),
                     new ClassIdentifier(clas)
                 );
             }
@@ -323,7 +327,7 @@ class Name implements java.io.Serializable
             Object obj = new NameSpace(
                 targetNameSpace, "auto: "+varName ).getThis( interpreter );
             targetNameSpace.setVariable( varName, obj, false, evalBaseObject == null );
-            return completeRound( varName, suffix(evalName), obj );
+            return completeRound( varName, suffixParts(evalName, curParts, curCount - 1), obj );
         }
 
         /*
@@ -335,7 +339,7 @@ class Name implements java.io.Serializable
             - If we are compound then we must fail at this point.
         */
         if ( evalBaseObject == null ) {
-            if ( !isCompound(evalName) ) {
+            if ( curCount <= 1 ) {
                 Object obj = namespace.getPropertyValue(varName, interpreter);
                 return completeRound( evalName, FINISHED, obj );
             } else
@@ -373,7 +377,7 @@ class Name implements java.io.Serializable
         if ( evalBaseObject instanceof ClassIdentifier )
         {
             Class<?> clas = ((ClassIdentifier)evalBaseObject).getTargetClass();
-            String field = prefix(evalName, 1);
+            String field = prefixParts(evalName, curParts, 1);
 
             // Class qualified 'this' reference from inner class.
             // e.g. 'MyOuterClass.this'
@@ -388,7 +392,7 @@ class Name implements java.io.Serializable
                         && ns.classInstance.getClass() == clas
                     )
                         return completeRound(
-                            field, suffix(evalName), ns.classInstance );
+                            field, suffixParts(evalName, curParts, curCount - 1), ns.classInstance );
                     ns=ns.getParent();
                 }
                 throw new UtilEvalError(
@@ -429,7 +433,7 @@ class Name implements java.io.Serializable
             if ( obj == null )
                 obj = Reflect.getObjectProperty(clas, field, result);
 
-            return completeRound( field, suffix(evalName), obj );
+            return completeRound( field, suffixParts(evalName, curParts, curCount - 1), obj );
         }
 
         /*
@@ -444,7 +448,7 @@ class Name implements java.io.Serializable
             Some kind of field access?
         */
 
-        String field = prefix(evalName, 1);
+        String field = prefixParts(evalName, curParts, 1);
 
         // Validate if can get this field
         Interpreter.mainSecurityGuard.canGetField(evalBaseObject, field);
@@ -453,17 +457,17 @@ class Name implements java.io.Serializable
         if ( field.equals("length") && evalBaseObject.getClass().isArray() )
         {
             Object obj = new Primitive(Array.getLength(evalBaseObject));
-            return completeRound( field, suffix(evalName), obj );
+            return completeRound( field, suffixParts(evalName, curParts, curCount - 1), obj );
         }
 
         // Check for field or property on object, scripted objects and
         // maps resolve an undefined name to void
         try {
             Object obj = Reflect.getObjectFieldValue(evalBaseObject, field, result);
-            return completeRound( field, suffix(evalName), obj );
+            return completeRound( field, suffixParts(evalName, curParts, curCount - 1), obj );
         } catch(ReflectError e) {
             Object obj = Reflect.getObjectProperty(evalBaseObject, field);
-            return completeRound( field, suffix(evalName), obj );
+            return completeRound( field, suffixParts(evalName, curParts, curCount - 1), obj );
         }
 
     }
@@ -804,9 +808,11 @@ class Name implements java.io.Serializable
 
     Object invokeMethod(Interpreter interpreter, CallArguments arguments,
             CallStack callstack, Node callerInfo, CallArguments.Result result)
-            throws UtilEvalError, EvalError, ReflectError, InvocationTargetException {
+        throws UtilEvalError, EvalError, ReflectError, InvocationTargetException {
         Object[] args = arguments.values;
-        String methodName = Name.suffix(value, 1);
+        final Parts nameParts = (value != null && value.indexOf('.') >= 0)
+                ? Parts.get(value) : null;
+        String methodName = nameParts != null ? nameParts.suffix(1) : value;
         BshClassManager bcm = interpreter.getClassManager();
         NameSpace namespace = callstack.top();
 
@@ -821,7 +827,8 @@ class Name implements java.io.Serializable
                 bcm, classOfStaticMethod, methodName, arguments, callerInfo, result);
         }
 
-        if ( !Name.isCompound(value) )
+        int nameCount = nameParts != null ? nameParts.count : (value == null ? 0 : 1);
+        if ( nameCount <= 1 )
             return invokeLocalMethod(
                 interpreter, arguments, callstack, callerInfo, result);
 
@@ -831,10 +838,10 @@ class Name implements java.io.Serializable
         // for BlockNameSpace case.  They currently work via the direct name
         // e.g. methodName().
 
-        String prefix = Name.prefix(value);
+        String prefix = nameParts.prefix(nameCount - 1);
 
         // Superclass method invocation? (e.g. super.foo())
-        if ( prefix.equals("super") && Name.countParts(value) == 2 ) {
+        if ( prefix.equals("super") && nameCount == 2 ) {
             // Allow getThis() to work through block namespaces first
             This ths = namespace.getThis( interpreter );
             NameSpace thisNameSpace = ths.getNameSpace();
@@ -1028,7 +1035,16 @@ class Name implements java.io.Serializable
     {
         if (null == value)
             return null;
+        if (value.indexOf('.') < 0)
+            return parts == 1 ? value : null;
         return Parts.get(value).prefix(parts);
+    }
+
+    private static String prefixParts(String value, Parts p, int parts)
+    {
+        if (p != null)
+            return p.prefix(parts);
+        return parts == 1 ? value : null;
     }
 
     static String suffix(String value)
@@ -1036,10 +1052,19 @@ class Name implements java.io.Serializable
         return suffix(value, countParts(value) - 1);
     }
 
+    private static String suffixParts(String value, Parts p, int parts)
+    {
+        if (p != null)
+            return p.suffix(parts);
+        return parts == 1 ? value : null;
+    }
+
     public static String suffix(String value, int parts)
     {
         if (null == value)
             return null;
+        if (value.indexOf('.') < 0)
+            return parts == 1 ? value : null;
         return Parts.get(value).suffix(parts);
     }
 
