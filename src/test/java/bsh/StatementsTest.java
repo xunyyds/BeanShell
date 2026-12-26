@@ -1,5 +1,6 @@
 package bsh;
 
+import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -212,6 +213,21 @@ public class StatementsTest {
             "do {} while (x++ < 2);",
             "return x;");
         assertEquals(3, ret);
+    }
+
+    @Test
+    public void primitive_array_declarations_default_to_null() throws Exception {
+        for (String type : new String[] {"boolean", "byte", "char", "short", "int", "long", "float", "double"})
+            Assert.assertNull(eval(type + "[] value; return value;"));
+    }
+
+    @Test
+    public void primitive_array_fields_default_to_null() throws Exception {
+        Object ret = eval(
+            "class C { boolean[] flags; int[] numbers; long[] longs; }",
+            "C c = new C();",
+            "return c.flags == null && c.numbers == null && c.longs == null;");
+        assertEquals(Boolean.TRUE, ret);
     }
 
 }

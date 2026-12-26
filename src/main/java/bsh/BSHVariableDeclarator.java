@@ -60,10 +60,10 @@ class BSHVariableDeclarator extends SimpleNode
     {
         // null value means no value
         Object value = modifiers.hasModifier("final")
+                || typeNode.getArrayDims() > 0
+                || Primitive.isWrapperType(typeNode.getBaseType())
                 ? null
-                : Primitive.isWrapperType(typeNode.getBaseType())
-                    ? null
-                    : Primitive.getDefaultValue(typeNode.getBaseType());
+                : Primitive.getDefaultValue(typeNode.getBaseType());
 
         if ( jjtGetNumChildren() > 0 )
         {
