@@ -67,7 +67,7 @@ class BSHMethodInvocation extends SimpleNode
         )
             return Primitive.VOID;
 
-        Name name = nameNode.getName(namespace);
+        Name name = new Name(namespace, nameNode.text);
         CallArguments args = getArgsNode().getCallArguments(callstack, interpreter);
 
         try {
