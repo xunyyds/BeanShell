@@ -404,20 +404,17 @@ public final class Reflect {
         return Primitive.VOID;
     }
 
-    /*
-        Note: this method and resolveExpectedJavaField should be rewritten
-        to invert this logic so that no exceptions need to be caught
-        unecessarily.  This is just a temporary impl.
-        @return the field or null if not found
-    */
     protected static Invocable resolveJavaField(
             Class<?> clas, String fieldName, boolean staticOnly )
             throws UtilEvalError {
-        try {
-            return resolveExpectedJavaField( clas, fieldName, staticOnly );
-        } catch ( ReflectError e ) {
+        Invocable field = BshClassManager.memberCache.get(clas).findField(fieldName);
+        if (null == field)
             return null;
-        }
+        if ( staticOnly && !field.isStatic() )
+            throw new UtilEvalError(
+                "Can't reach instance field: " + fieldName
+              + " from static context: " + clas.getName() );
+        return field;
     }
 
     /**
@@ -430,18 +427,10 @@ public final class Reflect {
     protected static Invocable resolveExpectedJavaField(
             Class<?> clas, String fieldName, boolean staticOnly)
             throws UtilEvalError, ReflectError {
-        Invocable field = BshClassManager.memberCache
-                .get(clas).findField(fieldName);
-
+        Invocable field = resolveJavaField(clas, fieldName, staticOnly);
         if (null == field)
             throw new ReflectError("No such field: "
                     + fieldName + " for class: " + clas.getName());
-
-        if ( staticOnly && !field.isStatic() )
-            throw new UtilEvalError(
-                "Can't reach instance field: " + fieldName
-              + " from static context: " + clas.getName() );
-
         return field;
     }
 
