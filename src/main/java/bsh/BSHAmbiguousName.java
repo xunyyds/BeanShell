@@ -48,10 +48,30 @@ class BSHAmbiguousName extends SimpleNode
         CallStack callstack, Interpreter interpreter, boolean forceClass )
         throws EvalError
     {
+        return toObject( callstack, interpreter, forceClass, null );
+    }
+
+    Object toObject(
+        CallStack callstack, Interpreter interpreter, boolean forceClass,
+        CallArguments.Result result )
+        throws EvalError
+    {
         try {
-            return
-                getName( callstack.top() ).toObject(
-                    callstack, interpreter, forceClass );
+            if ( !forceClass && text.indexOf('.') < 0
+                    && !text.equals("this") && !text.equals("super")
+                    && !text.equals("global") )
+            {
+                NameSpace ns = callstack.top();
+                Object obj = ns.getVariable( text, true );
+                if ( obj != Primitive.VOID )
+                {
+                    if ( result != null )
+                        result.variable( ns, text );
+                    return obj;
+                }
+            }
+            return getName( callstack.top() ).toObject(
+                callstack, interpreter, forceClass, result );
         } catch ( UtilEvalError e ) {
             throw e.toEvalError( this, callstack );
         }
@@ -74,6 +94,12 @@ class BSHAmbiguousName extends SimpleNode
         throws EvalError
     {
         try {
+            if ( text.indexOf('.') < 0 && !text.equals("this") )
+            {
+                NameSpace ns = callstack.top();
+                return ns.isClass ? new LHS( ns, text )
+                        : new LHS( ns, text, false );
+            }
             return getName( callstack.top() ).toLHS( callstack, interpreter );
         } catch ( UtilEvalError e ) {
             throw e.toEvalError( this, callstack );
@@ -96,4 +122,3 @@ class BSHAmbiguousName extends SimpleNode
         return super.toString() + ": " + text;
     }
 }
-
