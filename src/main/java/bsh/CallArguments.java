@@ -82,12 +82,8 @@ final class CallArguments {
             return ((BSHPrimaryExpression) node).eval(stack, interpreter, result);
         if (node instanceof BSHMethodInvocation)
             return ((BSHMethodInvocation) node).eval(stack, interpreter, result);
-        if (node instanceof BSHAmbiguousName) try {
-            return ((BSHAmbiguousName) node).getName(stack.top())
-                    .toObject(stack, interpreter, false, result);
-        } catch (UtilEvalError e) {
-            throw e.toEvalError(node, stack);
-        }
+        if (node instanceof BSHAmbiguousName)
+            return ((BSHAmbiguousName) node).toObject(stack, interpreter, false, result);
         Object value = node.eval(stack, interpreter);
         if (node instanceof BSHCastExpression)
             result.type = ((BSHType) node.jjtGetChild(0)).getType(stack, interpreter);
