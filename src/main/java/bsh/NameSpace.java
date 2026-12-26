@@ -91,6 +91,7 @@ public class NameSpace
     private String packageName;
     /** The class manager. */
     private transient BshClassManager classManager;
+    private transient volatile boolean classLoaderListenerRegistered;
     /** The this reference. */
     // See notes in getThis()
     private This thisReference;
@@ -190,7 +191,12 @@ public class NameSpace
         this.setName(name);
         this.setParent(parent);
         this.setClassManager(classManager);
-        // Register for notification of classloader change
+    }
+
+    void ensureClassLoaderListener() {
+        if (this.classLoaderListenerRegistered)
+            return;
+        this.classLoaderListenerRegistered = true;
         this.getClassManager().addListener(this);
     }
 
@@ -1055,6 +1061,7 @@ public class NameSpace
      * @param name the name
      * @param c the c */
     void cacheClass(final String name, final Class<?> c) {
+        this.ensureClassLoaderListener();
         classCacheMap().put(name, c);
     }
 
