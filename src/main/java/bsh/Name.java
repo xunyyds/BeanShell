@@ -861,7 +861,7 @@ class Name implements java.io.Serializable
         }
 
         // Find target object or class identifier
-        Name targetName = namespace.getNameResolver( prefix );
+        Name targetName = new Name( namespace, prefix );
         Object obj = targetName.toObject( callstack, interpreter );
 
         if ( obj == Primitive.VOID )
