@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Locale;
 import java.util.WeakHashMap;
 
 /**
@@ -142,11 +143,11 @@ class Types {
         });
 
         private static String toUpperKey(Character key) {
-            return key.toString().toUpperCase();
+            return key.toString().toUpperCase(Locale.ROOT);
         }
 
         private static String toLowerKey(Character key) {
-            return key.toString().toLowerCase();
+            return key.toString().toLowerCase(Locale.ROOT);
         }
 
         public static boolean isIntegral(Character key) {

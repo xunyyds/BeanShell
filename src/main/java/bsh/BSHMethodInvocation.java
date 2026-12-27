@@ -56,16 +56,16 @@ class BSHMethodInvocation extends SimpleNode
         NameSpace namespace = callstack.top();
         BSHAmbiguousName nameNode = getNameNode();
 
-      // get caller info for assert fail
-      if ("fail".equals(nameNode.text))
-          interpreter.getNameSpace().setNode(this);
+        // get caller info for assert fail
+        if ("fail".equals(nameNode.text))
+            interpreter.getNameSpace().setNode(this);
 
         // Do not evaluate methods this() or super() in class instance space
         // (i.e. inside a constructor)
-        if ( namespace.getParent() != null && namespace.getParent().isClass
-            && ( nameNode.text.equals("super") || nameNode.text.equals("this") )
-        )
+        if (namespace.getParent() != null && namespace.getParent().isClass
+                && (nameNode.text.equals("super") || nameNode.text.equals("this"))) {
             return Primitive.VOID;
+        }
 
         Name name = new Name(namespace, nameNode.text);
         CallArguments args = getArgsNode().getCallArguments(callstack, interpreter);
@@ -84,4 +84,3 @@ class BSHMethodInvocation extends SimpleNode
         }
     }
 }
-

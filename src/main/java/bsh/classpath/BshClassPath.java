@@ -49,6 +49,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
@@ -589,11 +590,11 @@ public class BshClassPath
     }
 
     public static boolean isClassFileName( String name ){
-        return name.toLowerCase().endsWith(".class");
+        return name.toLowerCase(Locale.ROOT).endsWith(".class");
     }
 
     public static boolean isArchiveFileName( String name ){
-        name = name.toLowerCase();
+        name = name.toLowerCase(Locale.ROOT);
         return name.endsWith(".jar") || name.endsWith(".zip") || name.endsWith(".jmod");
     }
 

@@ -282,7 +282,7 @@ public final class Primitive implements Serializable {
         return obj;
     }
 
-    /*
+    /**
         Unwrap Primitive wrappers to their java.lang wrapper values.
         e.g. Primitive(42) becomes Integer(42)
         @see #unwrap( Object )
@@ -406,7 +406,7 @@ public final class Primitive implements Serializable {
             false/*checkOnly*/, operation );
     }
 
-    /*
+    /**
         Cast or check a cast of a primitive type to another type.
         Normally both types are primitive (e.g. numeric), but a null value
         (no type) may be cast to any type.

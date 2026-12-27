@@ -2,6 +2,7 @@ package bsh.util;
 
 import java.io.FileInputStream;
 import java.security.MessageDigest;
+import java.util.Locale;
 
 public class DataUtil {
     public static String bytesToHex(byte[] bytes) {
@@ -13,7 +14,7 @@ public class DataUtil {
             }
             hexString.append(hex);
         }
-        return hexString.toString().toUpperCase();
+        return hexString.toString().toUpperCase(Locale.ROOT);
     }
 
     public static String getFileMD5(String filePath) {

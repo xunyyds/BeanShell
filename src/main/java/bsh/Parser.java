@@ -631,8 +631,7 @@ public class Parser implements ParserTreeConstants, ParserConstants
             if (jjtree.nodeCreated()) {
              jjtreeCloseNodeScope(jjtn000);
             } /*p1eg-ac*/
-       if (null != mods) jjtn000.modifiers = mods;
-              jjtn000.name = name.image;
+       if (null != mods) jjtn000.modifiers = mods; jjtn000.name = name.image;
     } /*p1eg-tb-2*/  catch (Throwable jjte000) {       
           if (jjtc000) {
             jjtree.clearNodeScope(jjtn000);
@@ -9901,4 +9900,4 @@ public class Parser implements ParserTreeConstants, ParserConstants
 
 
 }
-/* JavaCC - OriginalChecksum=d9fdaacad3542dbe82de9ec937995dac (do not edit this line) */
+/* JavaCC - OriginalChecksum=1070ccc34733dca2c16ed96ddaec910b (do not edit this line) */
