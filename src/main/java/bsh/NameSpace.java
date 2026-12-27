@@ -91,7 +91,8 @@ public class NameSpace
     private String packageName;
     /** The class manager. */
     private transient BshClassManager classManager;
-    private transient volatile boolean classLoaderListenerRegistered;
+    private static final byte UNREGISTERED = 0, REGISTERING = 1, REGISTERED = 2;
+    private transient volatile byte listenerState;
     /** The this reference. */
     // See notes in getThis()
     private This thisReference;
@@ -193,11 +194,22 @@ public class NameSpace
         this.setClassManager(classManager);
     }
 
-    void ensureClassLoaderListener() {
-        if (this.classLoaderListenerRegistered)
-            return;
-        this.classLoaderListenerRegistered = true;
-        this.getClassManager().addListener(this);
+    boolean ensureClassLoaderListener() {
+        if (listenerState == REGISTERED)
+            return true;
+        synchronized (names) {
+            if (listenerState != UNREGISTERED)
+                return listenerState == REGISTERED;
+            listenerState = REGISTERING;
+        }
+        try {
+            getClassManager().addListener(this);
+            listenerState = REGISTERED;
+            return true;
+        } catch (RuntimeException | Error failure) {
+            listenerState = UNREGISTERED;
+            throw failure;
+        }
     }
 
     /** Sets the name.
@@ -1061,8 +1073,8 @@ public class NameSpace
      * @param name the name
      * @param c the c */
     void cacheClass(final String name, final Class<?> c) {
-        this.ensureClassLoaderListener();
-        classCacheMap().put(name, c);
+        if (ensureClassLoaderListener())
+            classCacheMap().put(name, c);
     }
 
     /** Load a class through this namespace taking into account imports. The
@@ -1757,7 +1769,9 @@ public class NameSpace
             clone.importedCommands = clone(importedCommands);
             clone.importedObjects = clone(importedObjects);
             clone.importedStatic = clone(importedStatic);
-            clone.names = clone(names);
+            clone.names = new ConcurrentHashMap<>();
+            clone.classCache = null;
+            clone.listenerState = UNREGISTERED;
             return clone;
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
