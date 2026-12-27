@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.xunyyds"
-version = "1.0.3"
+version = "1.0.4"
 
 extensions.configure<LibraryExtension> {
     namespace = "bsh"
@@ -25,6 +25,12 @@ extensions.configure<LibraryExtension> {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = true
     }
 
     publishing {
@@ -98,4 +104,8 @@ signing {
         useInMemoryPgpKeys(signingKey, signingPassword)
         sign(publishing.publications["release"])
     }
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    dependsOn(tasks.named("lintRelease"))
 }
