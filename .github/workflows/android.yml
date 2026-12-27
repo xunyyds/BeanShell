@@ -20,8 +20,8 @@ jobs:
           cache: gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Run unit tests and assemble release AAR
-        run: ./gradlew testDebugUnitTest assembleRelease --console=plain
+      - name: Run lint, unit tests and assemble release AAR
+        run: ./gradlew lintRelease testDebugUnitTest assembleRelease --console=plain
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
