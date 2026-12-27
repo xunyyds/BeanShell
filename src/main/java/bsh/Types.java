@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.WeakHashMap;
 
 /**
     Static routines supporing type comparison and conversion in BeanShell.
@@ -58,25 +59,30 @@ class Types {
     }
 
     public static boolean isFunctionalInterface(Class<?> clas) {
-        return clas != null && clas.isInterface() && FUNCTIONAL_INTERFACES.get(clas);
+        if (clas == null || !clas.isInterface()) return false;
+        Boolean cached = FUNCTIONAL_INTERFACES.get(clas);
+        if (cached != null) return cached;
+        boolean functional = computeFunctionalInterface(clas);
+        FUNCTIONAL_INTERFACES.put(clas, functional);
+        return functional;
     }
 
-    private static final ClassValue<Boolean> FUNCTIONAL_INTERFACES = new ClassValue<Boolean>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            if (type.getAnnotation(FunctionalInterface.class) != null) return true;
-            int abstractCount = 0;
-            for (Method m : type.getMethods()) {
-                if (Modifier.isAbstract(m.getModifiers())
-                        && !isObjectMethod(m)
-                        && !m.isBridge()
-                        && !m.isSynthetic()) {
-                    abstractCount++;
-                }
+    private static final Map<Class<?>, Boolean> FUNCTIONAL_INTERFACES =
+            Collections.synchronizedMap(new WeakHashMap<Class<?>, Boolean>());
+
+    private static boolean computeFunctionalInterface(Class<?> type) {
+        if (type.getAnnotation(FunctionalInterface.class) != null) return true;
+        int abstractCount = 0;
+        for (Method m : type.getMethods()) {
+            if (Modifier.isAbstract(m.getModifiers())
+                    && !isObjectMethod(m)
+                    && !m.isBridge()
+                    && !m.isSynthetic()) {
+                abstractCount++;
             }
-            return abstractCount == 1;
         }
-    };
+        return abstractCount == 1;
+    }
 
     /** a uniquely typed Map.Entry which used solely for the purpose
      * of building map expressions and identifiable as Types.MapEntry. */
