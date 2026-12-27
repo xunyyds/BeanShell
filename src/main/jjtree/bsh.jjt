@@ -895,10 +895,10 @@ void ClassDeclaration() #ClassDeclaration :
     EnumBlock()
   )
     {
-        if (null != mods) jjtThis.modifiers = mods;
-        jjtThis.name = name.image;
+        if (null != mods) jjtThis.modifiers = mods; jjtThis.name = name.image;
     }
 }
+
 
 void EnumConstant() #EnumConstant:
 {
