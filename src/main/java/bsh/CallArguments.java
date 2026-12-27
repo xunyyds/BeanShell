@@ -30,6 +30,8 @@ package bsh;
 
 /** Values and lookup types belonging to one invocation, never to a cached node. */
 final class CallArguments {
+    static final CallArguments EMPTY =
+            new CallArguments(Reflect.ZERO_ARGS, Reflect.ZERO_TYPES);
     final Object[] values;
     final Class<?>[] types;
 
@@ -41,6 +43,10 @@ final class CallArguments {
     CallArguments(Object[] values, Class<?>[] types) {
         this.values = values;
         this.types = types;
+    }
+
+    Object[] callbackValues() {
+        return values.length == 0 ? new Object[0] : values;
     }
 
     /** Optional output slot for a declared type discovered during evaluation. */

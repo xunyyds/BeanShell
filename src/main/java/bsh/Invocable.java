@@ -307,7 +307,8 @@ public abstract class Invocable implements Member {
     public Object invoke(Object base, Object... pars)
             throws InvocationTargetException {
         try {
-            return invokeWithArguments(base, new CallArguments(pars));
+            return invokeWithArguments(base, pars == Reflect.ZERO_ARGS
+                    ? CallArguments.EMPTY : new CallArguments(pars));
         } catch (UtilEvalError e) {
             throw new InvocationTargetException(e);
         }

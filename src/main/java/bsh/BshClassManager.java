@@ -386,8 +386,6 @@ public class BshClassManager {
          * @param name of field
          * @return the field invocable or null */
         public Invocable findField(String name) {
-            if (!hasField(name))
-                return null;
             return fields.get(name);
         }
     }
