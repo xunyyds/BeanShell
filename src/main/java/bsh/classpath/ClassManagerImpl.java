@@ -105,7 +105,7 @@ public class ClassManagerImpl extends BshClassManager
         the "extension" class path, but is not strictly confined to added path
         (could be set arbitrarily by setClassPath())
     */
-    private BshClassPath baseClassPath;
+    private volatile BshClassPath baseClassPath;
     private boolean superImport;
 
     /**
@@ -120,7 +120,7 @@ public class ClassManagerImpl extends BshClassManager
             baseClassPath (user extension) : userClassPath : bootClassPath
         in that order.
     */
-    private BshClassPath fullClassPath;
+    private volatile BshClassPath fullClassPath;
 
     // ClassPath Change listeners
     private final Set<WeakReference<Listener>> listeners = new HashSet<>();
@@ -132,7 +132,7 @@ public class ClassManagerImpl extends BshClassManager
 
         The baseLoader is initially null meaning no class loader is used.
     */
-    private BshClassLoader baseLoader;
+    private volatile BshClassLoader baseLoader;
     private volatile BshScriptClassLoader scriptClassLoader;
 
     /**
@@ -145,6 +145,16 @@ public class ClassManagerImpl extends BshClassManager
     */
     public ClassManagerImpl() {
         reset();
+    }
+
+    @Override
+    public void setClassLoader( ClassLoader externalCL ) {
+        synchronized (stateLock) {
+            externalClassLoader = externalCL;
+            invalidateGeneration();
+            scriptClassLoader = null;
+        }
+        notifyListeners();
     }
 
     /**
@@ -178,28 +188,60 @@ public class ClassManagerImpl extends BshClassManager
     @Override
     public Class<?> classForName( String name )
     {
-        // check positive cache
-        Class<?> c = absoluteClassCache.get(name);
-        if (c != null )
-            return c;
-
-        BshScriptClassLoader scriptLoader = scriptClassLoader;
-        if ( scriptLoader != null ) {
-            c = scriptLoader.findScriptClass(name);
-            if ( c != null )
-                return c;
+        ClassLoader contextClassLoader;
+        boolean dynamicContext;
+        try {
+            contextClassLoader = Thread.currentThread().getContextClassLoader();
+            dynamicContext = contextClassLoader != null
+                && contextClassLoader != BshClassManager.class.getClassLoader()
+                && contextClassLoader != Interpreter.class.getClassLoader()
+                && contextClassLoader != ClassManagerImpl.class.getClassLoader();
+        } catch ( SecurityException e ) {
+            contextClassLoader = null;
+            dynamicContext = true;
         }
 
-        // check negative cache
-        if ( absoluteNonClasses.contains(name) ) {
-            Interpreter.debug("absoluteNonClass list hit: ", name);
-            return null;
+        // check positive cache
+        CacheGeneration gen = currentGeneration();
+        Class<?> c = gen.classes.get(name);
+        if (c != null && (!dynamicContext || gen.highPriority.contains(name)))
+            return c;
+
+        final BshClassLoader currentBase;
+        final BshScriptClassLoader currentScript;
+        final ClassLoader currentExternal;
+        final ClassLoader overlayLoader;
+        synchronized (stateLock) {
+            gen = currentGeneration();
+            c = gen.classes.get(name);
+            if ( c != null && (!dynamicContext || gen.highPriority.contains(name)) )
+                return c;
+            if ( !dynamicContext && gen.nonClasses.contains(name) ) {
+                Interpreter.debug("absoluteNonClass list hit: ", name);
+                return null;
+            }
+            currentBase = baseLoader;
+            currentScript = scriptClassLoader;
+            currentExternal = externalClassLoader;
+            overlayLoader = (ClassLoader)loaderMap.get(name);
+        }
+
+        if ( currentScript != null ) {
+            c = currentScript.findScriptClass(name);
+            if ( c != null ) {
+                synchronized (stateLock) {
+                    if (gen == currentGeneration()) {
+                        cacheClassInfo(gen, name, c);
+                        gen.highPriority.add(name);
+                    }
+                }
+                return c;
+            }
         }
 
         Interpreter.debug("Trying to load class: ", name);
 
         // Check explicitly mapped (reloaded) class...
-        final ClassLoader overlayLoader = getLoaderForClass( name );
         if ( overlayLoader != null ) {
             try {
                 c = overlayLoader.loadClass(name);
@@ -233,9 +275,9 @@ public class ClassManagerImpl extends BshClassManager
         }
 
         // Check classpath extension / reloaded classes
-        if ( c == null && baseLoader != null ) {
+        if ( c == null && currentBase != null ) {
             try {
-                c = baseLoader.loadClass(name);
+                c = currentBase.loadClass(name);
             } catch (ClassNotFoundException e) {
                 // fall through
             } catch ( NoClassDefFoundError nce ) {
@@ -245,9 +287,9 @@ public class ClassManagerImpl extends BshClassManager
         }
 
         // Optionally try external classloader
-        if ( c == null && externalClassLoader != null ) {
+        if ( c == null && currentExternal != null ) {
             try {
-                c = externalClassLoader.loadClass(name);
+                c = currentExternal.loadClass(name);
             } catch (ClassNotFoundException e) {
                 // fall through
             }
@@ -257,9 +299,9 @@ public class ClassManagerImpl extends BshClassManager
         // Note that this might be a security violation
         // is catching the SecurityException sufficient for all environments?
         // or do we need a way to turn this off completely?
-        if ( c ==  null ) {
+        final boolean resolvedBeforeContext = c != null;
+        if ( c == null ) {
             try {
-                final ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
                 if ( contextClassLoader != null ) {
                     // don't initialize: Java runs a class's static
                     // initializer at its first use, not when it's named
@@ -271,6 +313,14 @@ public class ClassManagerImpl extends BshClassManager
                 // fall through
             } catch ( SecurityException e ) {
                 // fall through
+            }
+            if ( c != null ) {
+                if ( !dynamicContext )
+                    synchronized (stateLock) {
+                        if (gen == currentGeneration())
+                            cacheClassInfo(gen, name, c);
+                    }
+                return c;
             }
         }
 
@@ -295,7 +345,14 @@ public class ClassManagerImpl extends BshClassManager
             c = loadSourceClass( name );
 
         // Cache result (or null for not found)
-        cacheClassInfo( name, c );
+        if ( !dynamicContext || (resolvedBeforeContext && c != null) )
+            synchronized (stateLock) {
+                if (gen == currentGeneration()) {
+                    cacheClassInfo(gen, name, c);
+                    if (resolvedBeforeContext && c != null)
+                        gen.highPriority.add(name);
+                }
+            }
 
         return c;
     }
@@ -335,8 +392,10 @@ public class ClassManagerImpl extends BshClassManager
     @Override
     public void forgetAnonymousClass( String name ) {
         super.forgetAnonymousClass( name );
-        loaderMap.remove( name );
-        baseClassPath.removeClassSource( name );
+        synchronized (stateLock) {
+            loaderMap.remove( name );
+            baseClassPath.removeClassSource( name );
+        }
     }
 
     ClassLoader getLoaderForClass( String name ) {
@@ -351,15 +410,18 @@ public class ClassManagerImpl extends BshClassManager
     public void addClassPath( URL path )
         throws IOException
     {
-        if ( baseLoader == null )
+        BshClassLoader current = baseLoader;
+        if ( current == null )
             setClassPath( new URL [] { path } );
         else {
             // opportunity here for listener in classpath
-            for ( URL url : BshClassPath.expand( new URL [] { path } ) ) {
-                baseLoader.addURL( url );
-                baseClassPath.add( url );
+            synchronized (stateLock) {
+                for ( URL url : BshClassPath.expand( new URL [] { path } ) ) {
+                    baseLoader.addURL( url );
+                    baseClassPath.add( url );
+                }
             }
-            classLoaderChanged();
+            classLoaderChanged(false);
         }
     }
 
@@ -372,9 +434,12 @@ public class ClassManagerImpl extends BshClassManager
     {
         clearDeclarations();
         clearContexts();
-        baseClassPath = new BshClassPath("baseClassPath");
-        baseLoader = null;
-        loaderMap.clear();
+        synchronized (stateLock) {
+            baseClassPath = new BshClassPath("baseClassPath");
+            baseLoader = null;
+            loaderMap.clear();
+            fullClassPath = null;
+        }
         classLoaderChanged();
     }
 
@@ -388,9 +453,12 @@ public class ClassManagerImpl extends BshClassManager
     }
 
     private void setClassPathImpl( URL [] cp ) {
-        baseClassPath.setPath( cp );
-        initBaseLoader();
-        loaderMap.clear();
+        synchronized (stateLock) {
+            baseClassPath.setPath( cp );
+            initBaseLoader();
+            loaderMap.clear();
+            fullClassPath = null;
+        }
         classLoaderChanged();
     }
 
@@ -420,7 +488,7 @@ public class ClassManagerImpl extends BshClassManager
     private BshScriptClassLoader getScriptClassLoader() {
         BshScriptClassLoader loader = scriptClassLoader;
         if ( loader == null ) {
-            synchronized (this) {
+            synchronized (stateLock) {
                 loader = scriptClassLoader;
                 if ( loader == null ) {
                     if ( baseLoader == null )
@@ -445,10 +513,20 @@ public class ClassManagerImpl extends BshClassManager
             }
             return classForName( name );
         }
-        clearCaches();
-        Class<?> clazz = getScriptClassLoader().addClass( name, code );
-        cacheClassInfo( name, clazz );
+        BshScriptClassLoader captured = getScriptClassLoader();
+        Class<?> clazz = captured.addClass( name, code );
+        if ( publishDefinedClass(captured, name, clazz) )
+            notifyListeners();
         return clazz;
+    }
+
+    boolean publishDefinedClass(BshScriptClassLoader captured, String name, Class<?> clazz) {
+        synchronized (stateLock) {
+            if ( scriptClassLoader != captured )
+                return false;
+            cacheClassInfo(invalidateGeneration(), name, clazz);
+            return true;
+        }
     }
 
     // class reloading
@@ -462,54 +540,55 @@ public class ClassManagerImpl extends BshClassManager
     public void reloadClasses( String [] classNames )
         throws ClassPathException
     {
-        clearCaches();
-
         // validate that it is a class here?
 
         // init base class loader if there is none...
-        if ( baseLoader == null )
-            initBaseLoader();
-
         DiscreteFilesClassLoader.ClassSourceMap map =
             new DiscreteFilesClassLoader.ClassSourceMap();
+        synchronized (stateLock) {
+            if ( baseLoader == null )
+                initBaseLoader();
 
-        for (int i=0; i< classNames.length; i++) {
-            String name = classNames[i];
+            for (int i=0; i< classNames.length; i++) {
+                String name = classNames[i];
 
-            // look in baseLoader class path
-            ClassSource classSource = baseClassPath.getClassSource( name );
+                // look in baseLoader class path
+                ClassSource classSource = baseClassPath.getClassSource( name );
 
-            // look in user class path
-            if ( classSource == null ) {
-                BshClassPath.getUserClassPath().insureInitialized();
-                classSource = BshClassPath.getUserClassPath().getClassSource(
-                    name );
+                // look in user class path
+                if ( classSource == null ) {
+                    BshClassPath.getUserClassPath().insureInitialized();
+                    classSource = BshClassPath.getUserClassPath().getClassSource(
+                        name );
+                }
+
+                // No point in checking boot class path, can't reload those.
+                // else we could have used fullClassPath above.
+
+                if ( classSource == null )
+                    throw new ClassPathException("Nothing known about class: "
+                        +name );
+
+                // JarClassSource is not working... just need to implement it's
+                // getCode() method or, if we decide to, allow the BshClassManager
+                // to handle it... since it is a URLClassLoader and can handle JARs
+                if ( classSource instanceof JarClassSource )
+                    throw new ClassPathException("Cannot reload class: "+name+
+                        " from source: "+ classSource );
+
+                map.put( name, classSource );
             }
-
-            // No point in checking boot class path, can't reload those.
-            // else we could have used fullClassPath above.
-
-            if ( classSource == null )
-                throw new ClassPathException("Nothing known about class: "
-                    +name );
-
-            // JarClassSource is not working... just need to implement it's
-            // getCode() method or, if we decide to, allow the BshClassManager
-            // to handle it... since it is a URLClassLoader and can handle JARs
-            if ( classSource instanceof JarClassSource )
-                throw new ClassPathException("Cannot reload class: "+name+
-                    " from source: "+ classSource );
-
-            map.put( name, classSource );
         }
 
         // Create classloader for the set of classes
         DiscreteFilesClassLoader loader = DiscreteFilesClassLoader.newInstance( this, map );
 
         // map those classes the loader in the overlay map
-        Iterator<String> it = map.keySet().iterator();
-        while ( it.hasNext() )
-            loaderMap.put( it.next(), loader );
+        synchronized (stateLock) {
+            Iterator<String> it = map.keySet().iterator();
+            while ( it.hasNext() )
+                loaderMap.put( it.next(), loader );
+        }
         classLoaderChanged();
     }
 
@@ -636,12 +715,19 @@ public class ClassManagerImpl extends BshClassManager
     */
     @Override
     protected void classLoaderChanged() {
-        // Only the negative cache goes stale here: a new path component can
-        // turn "no such class" into a class, never the reverse. memberCache is
-        // shared by every interpreter in the JVM, so clearing it here would
-        // empty it on each ClassManagerImpl construction.
-        absoluteNonClasses.clear();
-        scriptClassLoader = null;
+        classLoaderChanged(true);
+    }
+
+    protected void classLoaderChanged(boolean clearScriptLoader) {
+        synchronized (stateLock) {
+            invalidateGeneration();
+            if (clearScriptLoader)
+                scriptClassLoader = null;
+        }
+        notifyListeners();
+    }
+
+    private void notifyListeners() {
         List<Listener> live = new ArrayList<>();
         synchronized (listeners) {
             Iterator<WeakReference<Listener>> it = listeners.iterator();

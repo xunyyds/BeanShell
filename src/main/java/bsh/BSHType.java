@@ -53,6 +53,22 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
     private boolean isListener = false;
 
     String descriptor;
+    private long typeGeneration;
+    private transient ClassLoader typeContextLoader;
+    private long descriptorGeneration;
+    private transient ClassLoader descriptorContextLoader;
+
+    private static long generation(Interpreter interpreter) {
+        return interpreter.getClassManager().classSpaceGeneration();
+    }
+
+    private static ClassLoader contextLoader() {
+        try {
+            return Thread.currentThread().getContextClassLoader();
+        } catch (SecurityException e) {
+            return null;
+        }
+    }
 
     BSHType(int id) {
         super(id);
@@ -81,7 +97,10 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
         CallStack callstack, Interpreter interpreter, String defaultPackage )
     {
         // return cached type if available
-        if ( descriptor != null )
+        final long generation = generation(interpreter);
+        final ClassLoader contextLoader = contextLoader();
+        if ( descriptor != null && descriptorGeneration == generation
+                && descriptorContextLoader == contextLoader )
             return descriptor;
 
         String descriptor;
@@ -119,7 +138,12 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
         for(int i=0; i<arrayDims; i++)
             descriptor = "["+descriptor;
 
-        this.descriptor = descriptor;
+        if ( generation == generation(interpreter)
+                && contextLoader == contextLoader() ) {
+            this.descriptor = descriptor;
+            this.descriptorGeneration = generation;
+            this.descriptorContextLoader = contextLoader;
+        }
         return descriptor;
     }
 
@@ -127,48 +151,60 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
         throws EvalError
     {
         // return cached type if available
-        if ( type != null )
+        final long generation = generation(interpreter);
+        final ClassLoader contextLoader = contextLoader();
+        if ( type != null && typeGeneration == generation
+                && typeContextLoader == contextLoader )
             return type;
 
+        Class<?> computedBaseType;
         //  first node will either be PrimitiveType or AmbiguousName
         Node node = getTypeNode();
         if ( node instanceof BSHPrimitiveType )
-            baseType = ((BSHPrimitiveType)node).getType();
+            computedBaseType = ((BSHPrimitiveType)node).getType();
         else
             try {
-            baseType = ((BSHAmbiguousName)node).toClass(
+            computedBaseType = ((BSHAmbiguousName)node).toClass(
                 callstack, interpreter );
             } catch (EvalError e) {
                 // Assuming generics raw type
                 if (node.getText().trim().length() == 1
                         && e.getCause() instanceof ClassNotFoundException)
-                    baseType = Object.class;
+                    computedBaseType = Object.class;
                 else
                     throw e; // roll up unhandled error
             }
 
+        Class<?> computedType;
         if ( arrayDims > 0 ) {
             try {
                 // Get the type by constructing a prototype array with
                 // arbitrary (zero) length in each dimension.
                 int[] dims = new int[arrayDims]; // int array default zeros
                 Object obj = Array.newInstance(
-                        null == baseType ? Object.class : baseType, dims);
-                type = obj.getClass();
+                        null == computedBaseType ? Object.class : computedBaseType, dims);
+                computedType = obj.getClass();
             } catch(Exception e) {
                 throw new EvalException("Couldn't construct array type",
                     this, callstack, e);
             }
         } else
-            type = baseType;
+            computedType = computedBaseType;
 
-        // add listener to reload type if class is reloaded see #699
-        if (!isListener) { // only add once
-            interpreter.getClassManager().addListener(this);
-            isListener = true;
+        this.baseType = computedBaseType;
+        if ( generation == generation(interpreter)
+                && contextLoader == contextLoader() ) {
+            this.type = computedType;
+            this.typeGeneration = generation;
+            this.typeContextLoader = contextLoader;
+            // add listener to reload type if class is reloaded see #699
+            if (!isListener) { // only add once
+                interpreter.getClassManager().addListener(this);
+                isListener = true;
+            }
         }
 
-        return type;
+        return computedType;
     }
 
     /**
@@ -191,6 +227,11 @@ class BSHType extends SimpleNode implements BshClassManager.Listener {
     public void classLoaderChanged() {
         type = null;
         baseType = null;
+        typeGeneration = -1;
+        typeContextLoader = null;
+        descriptor = null;
+        descriptorGeneration = -1;
+        descriptorContextLoader = null;
     }
 
     public static String getTypeDescriptor( Class<?> clas )

@@ -120,7 +120,14 @@ public class NameSpace
      * getClass() (taking into account imports). Only unqualified class names
      * are cached here (those which might be imported). Qualified names are
      * always absolute and are cached by BshClassManager. */
-    private transient volatile Map<String, Class<?>> classCache;
+    private static final class ClassCache {
+        final long generation;
+        final Map<String, Class<?>> entries = new ConcurrentHashMap<>();
+        ClassCache(long generation) {
+            this.generation = generation;
+        }
+    }
+    private transient volatile ClassCache classCache;
     /** Held while a command script's top-level code runs. Process-wide so nested loads
      * across parent and child namespaces cannot deadlock each other. */
     private static final ReentrantLock commandLoadLock = new ReentrantLock();
@@ -1073,8 +1080,27 @@ public class NameSpace
      * @param name the name
      * @param c the c */
     void cacheClass(final String name, final Class<?> c) {
-        if (ensureClassLoaderListener())
-            classCacheMap().put(name, c);
+        cacheClass(name, c, getClassManager().classSpaceGeneration());
+    }
+
+    void cacheClass(final String name, final Class<?> c, final long generation) {
+        if (generation != getClassManager().classSpaceGeneration())
+            return;
+        if (!ensureClassLoaderListener())
+            return;
+        if (generation != getClassManager().classSpaceGeneration())
+            return;
+        ClassCache current = classCache;
+        if (current == null || current.generation != generation) {
+            synchronized (names) {
+                current = classCache;
+                if (current == null || current.generation != generation) {
+                    current = new ClassCache(generation);
+                    classCache = current;
+                }
+            }
+        }
+        current.entries.put(name, c);
     }
 
     /** Load a class through this namespace taking into account imports. The
@@ -1109,9 +1135,11 @@ public class NameSpace
      * @throws UtilEvalError the util eval error */
     private Class<?> getClassImpl(final String name) throws UtilEvalError {
         Class<?> c = null;
+        final long generation = getClassManager().classSpaceGeneration();
         // Check the cache
-        final Map<String, Class<?>> cc = this.classCache;
-        final Class<?> cached = cc == null ? null : cc.get(name);
+        final ClassCache cc = this.classCache;
+        final Class<?> cached = cc == null || cc.generation != generation
+            ? null : cc.entries.get(name);
         if (cached != null)
             return cached;
         // Unqualified (simple, non-compound) name
@@ -1123,7 +1151,7 @@ public class NameSpace
             if (c == null)
                 c = this.classForName(name);
             if (c != null) {
-                this.cacheClass(name, c);
+                this.cacheClass(name, c, generation);
                 return c;
             }
         }
@@ -1142,7 +1170,8 @@ public class NameSpace
      * @param name the name
      * @return the imported class impl
      * @throws UtilEvalError the util eval error */
-    private Class<?> getImportedClassImpl(final String name) throws UtilEvalError {
+    private Class<?> getImportedClassImpl(final String name)
+            throws UtilEvalError {
         // Try explicitly imported class, e.g. import foo.Bar;
         final Map<String, String> imc = this.importedClasses;
         String fullname = imc == null ? null : imc.get(name);
@@ -1151,6 +1180,7 @@ public class NameSpace
         if (fullname != null) {
             /* Found the full name in imported classes. */
             // Try to make the full imported name
+            final BshClassManager.CacheGeneration gen = this.getClassManager().currentGeneration();
             Class<?> clas = this.classForName(fullname);
 
             if ( clas != null )
@@ -1166,10 +1196,11 @@ public class NameSpace
                 } catch (final ClassNotFoundException e) { /* not a class */ }
             Interpreter.debug(
                         "imported unpackaged name not found:", fullname);
-            // If found cache the full name in the BshClassManager
             if (clas != null) {
-                // (should we cache info in not a class case too?)
-                this.getClassManager().cacheClassInfo(fullname, clas);
+                final BshClassManager manager = this.getClassManager();
+                if (gen == manager.currentGeneration()
+                        && !BshClassManager.hasDynamicContext())
+                    manager.cacheClassInfo(gen, fullname, clas);
                 return clas;
             }
             // It was explicitly imported, but we don't know what it is.
@@ -1280,7 +1311,7 @@ public class NameSpace
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
 
-        this.classCache = new ConcurrentHashMap<>();
+        this.classCache = null;
     }
     /** Invoke a method in this namespace with the specified args and
      * interpreter reference. No caller information or call stack is required.
@@ -1430,8 +1461,7 @@ public class NameSpace
 
     /** Clear all cached classes and names. */
     public void nameSpaceChanged() {
-        if (this.classCache != null)
-            this.classCache.clear();
+        this.classCache = null;
         this.names.clear();
     }
 
@@ -1545,8 +1575,7 @@ public class NameSpace
         if (this.importedStatic != null) this.importedStatic.clear();
         if (this.parent == null)
             this.loadDefaultImports();
-        if (this.classCache != null)
-            this.classCache.clear();
+        this.classCache = null;
         this.names.clear();
     }
 
@@ -1630,17 +1659,6 @@ public class NameSpace
             }
         }
         return l;
-    }
-
-    private Map<String, Class<?>> classCacheMap() {
-        Map<String, Class<?>> m = classCache;
-        if (m == null) {
-            synchronized (this) {
-                m = classCache;
-                if (m == null) classCache = m = new ConcurrentHashMap<>();
-            }
-        }
-        return m;
     }
 
     private static <T> List<T> nonNullList(List<T> list) {
