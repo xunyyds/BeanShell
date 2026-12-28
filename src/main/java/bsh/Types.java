@@ -188,7 +188,7 @@ class Types {
      * @return class array of argument types. */
     public static Class<?>[] getTypes( Object[] args )
     {
-        if ( args == null )
+        if ( args == null || args.length == 0 )
             return Reflect.ZERO_TYPES;
 
         Class<?>[] types = new Class[ args.length ];

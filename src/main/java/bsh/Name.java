@@ -958,7 +958,8 @@ class Name implements java.io.Serializable
         }
 
         // Look for a BeanShell command
-        return namespace.invokeCommand(methodName, args, interpreter, callstack, callerInfo);
+        return namespace.invokeCommand(methodName, arguments.callbackValues(),
+                interpreter, callstack, callerInfo);
     }
 
     // Static methods that operate on compound ('.' separated) names

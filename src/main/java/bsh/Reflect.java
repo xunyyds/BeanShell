@@ -261,22 +261,42 @@ public final class Reflect {
             throw new UtilTargetError( new NullPointerException(
                 "Attempt to access field '" +fieldName+"' on null value" ) );
         } else {
+            Class<?> clas = object.getClass();
+            if (!isGeneratedClass(clas) && !(object instanceof Class)
+                    && !Types.isPropertyType(clas))
+                return getPlainObjectFieldValue(clas, object, fieldName, result);
             try {
                 Object value = getFieldValue(
-                    object.getClass(), object, fieldName, false/*onlystatic*/);
+                    clas, object, fieldName, false/*onlystatic*/);
                 if (result != null) result.field(object, fieldName);
                 return value;
             } catch ( ReflectError e ) {
                 // no field, try property access, a Class value also reaches
                 // the static getters of the class it stands for
-                if ( hasObjectPropertyGetter( object.getClass(), fieldName )
-                        || object instanceof Class && hasObjectPropertyGetter(
-                            (Class<?>) object, fieldName) )
-                    return getObjectProperty( object, fieldName, result );
-                else
-                    throw e;
+                if (hasObjectPropertyGetter(clas, fieldName)
+                        || object instanceof Class && hasObjectPropertyGetter((Class<?>) object, fieldName))
+                    return getObjectProperty(object, fieldName, result);
+                throw e;
             }
         }
+    }
+
+    private static Object getPlainObjectFieldValue(
+            Class<?> clas, Object object, String fieldName,
+            CallArguments.Result result) throws UtilEvalError {
+        Invocable field = resolveJavaField(clas, fieldName, false);
+        ReflectError failure = null;
+        if (field != null) try {
+            Object value = invokeField(field, object, fieldName);
+            if (result != null) result.type = field.getReturnType();
+            return value;
+        } catch (ReflectError e) {
+            failure = e;
+        }
+        Invocable getter = findObjectPropertyGetter(clas, fieldName);
+        if (getter != null)
+            return invokeObjectPropertyGetter(object, result, getter);
+        throw failure != null ? failure : noSuchField(clas, fieldName);
     }
 
     static LHS getLHSStaticField(Class<?> clas, String fieldName)
@@ -312,24 +332,20 @@ public final class Reflect {
             throws UtilEvalError, ReflectError {
         if ( object instanceof This )
             return new LHS( ((This)object).namespace, fieldName, false );
-        try {
-            Invocable f = resolveExpectedJavaField(
-                object.getClass(), fieldName, false/*staticOnly*/ );
-            return new LHS(object, f);
-        } catch ( ReflectError e ) {
-            NameSpace ns = getThisNS(object);
-            if (isGeneratedClass(object.getClass()) && null != ns && ns.isClass) {
-                Variable var = ns.getVariableImpl(fieldName, true);
-                if ( null != var && (!var.hasModifier("private")
-                        || haveAccessibility()) )
-                    return new LHS(ns, fieldName);
-            }
-            // not a field, try property access
-            if ( hasObjectPropertySetter( object.getClass(), fieldName ) )
-                return new LHS( object, fieldName );
-            else
-                throw e;
+        Class<?> clas = object.getClass();
+        Invocable field = resolveJavaField(clas, fieldName, false);
+        if (field != null)
+            return new LHS(object, field);
+        NameSpace ns = getThisNS(object);
+        if (null != ns && ns.isClass) {
+            Variable var = ns.getVariableImpl(fieldName, true);
+            if ( null != var && (!var.hasModifier("private")
+                    || haveAccessibility()) )
+                return new LHS(ns, fieldName);
         }
+        if (hasObjectPropertySetter(clas, fieldName))
+            return new LHS(object, fieldName);
+        throw noSuchField(clas, fieldName);
     }
 
     private static Object getFieldValue(
@@ -429,9 +445,13 @@ public final class Reflect {
             throws UtilEvalError, ReflectError {
         Invocable field = resolveJavaField(clas, fieldName, staticOnly);
         if (null == field)
-            throw new ReflectError("No such field: "
-                    + fieldName + " for class: " + clas.getName());
+            throw noSuchField(clas, fieldName);
         return field;
+    }
+
+    private static ReflectError noSuchField(Class<?> clas, String fieldName) {
+        return new ReflectError("No such field: "
+                + fieldName + " for class: " + clas.getName());
     }
 
     /**
@@ -882,10 +902,28 @@ public final class Reflect {
 
     public static boolean hasObjectPropertyGetter(
             Class<?> clas, String propName ) {
-        if ( Types.isPropertyType(clas) )
-            return true;
-        return null != BshClassManager.memberCache
-                .get(clas).findGetter(propName);
+        return Types.isPropertyType(clas) || findObjectPropertyGetter(clas, propName) != null;
+    }
+
+    private static Invocable findObjectPropertyGetter(
+            Class<?> clas, String propName ) {
+        return BshClassManager.memberCache.get(clas).findGetter(propName);
+    }
+
+    private static Object invokeObjectPropertyGetter(
+            Object obj, CallArguments.Result result, Invocable getter) throws UtilEvalError {
+        if ( null == getter || !isReceiver(obj, getter) ) {
+            Interpreter.debug("property getter not found");
+            return Primitive.VOID;
+        }
+        if (result != null) result.type = getter.getReturnType();
+        try {
+            return getter.invoke(obj, ZERO_ARGS);
+        } catch(InvocationTargetException e) {
+            // the getter ran and failed, as a call to it would
+            throw new UtilTargetError(
+                "Property accessor threw exception", e.getCause());
+        }
     }
 
     public static boolean hasObjectPropertySetter(
@@ -947,20 +985,8 @@ public final class Reflect {
 
         if ( obj instanceof Class )
             cls = (Class) obj;
-        Invocable getter = BshClassManager.memberCache.get(cls)
-                .findGetter(propName.toString());
-        if ( null == getter || !isReceiver(obj, getter) ) {
-            Interpreter.debug("property getter not found");
-            return Primitive.VOID;
-        }
-        if (result != null) result.type = getter.getReturnType();
-        try {
-            return getter.invoke(obj);
-        } catch(InvocationTargetException e) {
-            // the getter ran and failed, as a call to it would
-            throw new UtilTargetError(
-                "Property accessor threw exception", e.getCause());
-        }
+        return invokeObjectPropertyGetter(obj, result,
+                findObjectPropertyGetter(cls, propName.toString()));
     }
 
     /** A class name finds its instance accessors too, which can't run on the
@@ -1199,10 +1225,12 @@ public final class Reflect {
      * Get This namespace from the instance field BSHTHIS
      */
     public static NameSpace getThisNS(Object object) {
-        if (null == object || object.getClass().getName().contains("BshLambdaGenerated"))
+        if (null == object)
             return null;
         Class<?> type = object.getClass();
         if (!isGeneratedClass(type))
+            return null;
+        if (type.getName().contains("BshLambdaGenerated"))
             return null;
         try {
             if (object instanceof Proxy)

@@ -676,6 +676,7 @@ public final class This implements java.io.Serializable, Runnable
 
         // Look for a default invoke() handler method in the namespace
         boolean[] outHasMethod = new boolean[1];
+        args = arguments.callbackValues();
         Object result = namespace.invokeDefaultInvokeMethod(methodName, args,
                 interpreter, callstack, callerInfo, outHasMethod);
         if ( outHasMethod[0] ) return result;

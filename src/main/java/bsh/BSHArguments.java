@@ -57,6 +57,8 @@ class BSHArguments extends SimpleNode
 
     CallArguments getCallArguments(CallStack callstack, Interpreter interpreter)
             throws EvalError {
+        if (jjtGetNumChildren() == 0)
+            return CallArguments.EMPTY;
         // Evaluate each child once, keeping null's declared type beside its value.
         Class<?>[] types = new Class<?>[jjtGetNumChildren()];
         Object[] args = new Object[jjtGetNumChildren()];
