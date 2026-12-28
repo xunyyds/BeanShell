@@ -39,7 +39,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Locale;
-import java.util.WeakHashMap;
 
 /**
     Static routines supporing type comparison and conversion in BeanShell.
@@ -61,20 +60,9 @@ class Types {
 
     public static boolean isFunctionalInterface(Class<?> clas) {
         if (clas == null || !clas.isInterface()) return false;
-        Boolean cached = FUNCTIONAL_INTERFACES.get(clas);
-        if (cached != null) return cached;
-        boolean functional = computeFunctionalInterface(clas);
-        FUNCTIONAL_INTERFACES.put(clas, functional);
-        return functional;
-    }
-
-    private static final Map<Class<?>, Boolean> FUNCTIONAL_INTERFACES =
-            Collections.synchronizedMap(new WeakHashMap<Class<?>, Boolean>());
-
-    private static boolean computeFunctionalInterface(Class<?> type) {
-        if (type.getAnnotation(FunctionalInterface.class) != null) return true;
+        if (clas.getAnnotation(FunctionalInterface.class) != null) return true;
         int abstractCount = 0;
-        for (Method m : type.getMethods()) {
+        for (Method m : clas.getMethods()) {
             if (Modifier.isAbstract(m.getModifiers())
                     && !isObjectMethod(m)
                     && !m.isBridge()
