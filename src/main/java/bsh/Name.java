@@ -670,9 +670,9 @@ class Name implements java.io.Serializable
             throw new ClassNotFoundException(
                 "Class: " + value+ " not found in namespace");
 
-        asClass = clas;
-        namespace.ensureClassLoaderListener();
-        return asClass;
+        if (namespace.ensureClassLoaderListener())
+            asClass = clas;
+        return clas;
     }
 
     /*
@@ -904,8 +904,8 @@ class Name implements java.io.Serializable
         Class<?> clas = ((ClassIdentifier)obj).getTargetClass();
 
         // cache the fact that this is a static method invocation on this class
-        classOfStaticMethod = clas;
-        namespace.ensureClassLoaderListener();
+        if (namespace.ensureClassLoaderListener())
+            classOfStaticMethod = clas;
 
         // return null; ???
         if ( clas == null )
