@@ -403,80 +403,20 @@ public class BshClassManager {
     /**
         An external classloader supplied by the setClassLoader() command.
     */
-    protected volatile ClassLoader externalClassLoader;
-
-    protected static final class CacheGeneration {
-        public final Map<String,Class<?>> classes = new ConcurrentHashMap<>();
-        public final Set<String> nonClasses = ConcurrentHashMap.newKeySet();
-        public final Set<String> highPriority = ConcurrentHashMap.newKeySet();
-        final Set<String> forgotten = ConcurrentHashMap.newKeySet();
-    }
-
-    protected final transient Object stateLock = new Object();
-    private volatile CacheGeneration generation = new CacheGeneration();
-    private volatile long generationId = 1;
+    protected ClassLoader externalClassLoader;
 
     /**
         Global cache for things we know are classes.
         Note: these should probably be re-implemented with Soft references.
         (as opposed to strong or Weak)
     */
-    protected transient volatile Map<String,Class<?>> absoluteClassCache = generation.classes;
+    protected final transient Map<String,Class<?>> absoluteClassCache = new ConcurrentHashMap<>();
     /**
         Global cache for things we know are *not* classes.
         Note: these should probably be re-implemented with Soft references.
         (as opposed to strong or Weak)
     */
-    protected transient volatile Set<String> absoluteNonClasses = generation.nonClasses;
-
-    protected final CacheGeneration currentGeneration() {
-        return generation;
-    }
-
-    public final long classSpaceGeneration() {
-        return generationId;
-    }
-
-    protected static boolean hasDynamicContext() {
-        try {
-            ClassLoader context = Thread.currentThread().getContextClassLoader();
-            return context != null
-                && context != BshClassManager.class.getClassLoader()
-                && context != Interpreter.class.getClassLoader();
-        } catch (SecurityException e) {
-            return true;
-        }
-    }
-
-    protected final CacheGeneration invalidateGeneration() {
-        synchronized (stateLock) {
-            CacheGeneration next = new CacheGeneration();
-            generationId++;
-            generation = next;
-            absoluteClassCache = next.classes;
-            absoluteNonClasses = next.nonClasses;
-            return next;
-        }
-    }
-
-    protected final void cacheClassInfo(CacheGeneration gen, String name, Class<?> value) {
-        if (gen == null || gen.forgotten.contains(name))
-            return;
-        if (value != null) {
-            gen.classes.put(name, value);
-            gen.nonClasses.remove(name);
-        } else {
-            gen.nonClasses.add(name);
-            gen.classes.remove(name);
-        }
-    }
-
-    protected final void forgetClass(String name) {
-        CacheGeneration gen = generation;
-        gen.classes.remove(name);
-        gen.nonClasses.remove(name);
-        gen.forgotten.add(name);
-    }
+    protected final transient Set<String> absoluteNonClasses = ConcurrentHashMap.newKeySet();
 
     /** Top-level scripted type declarations by fully qualified name, guarded by itself. */
     private final transient Map<String,Declaration> declarations = new HashMap<>();
@@ -783,21 +723,15 @@ public class BshClassManager {
         @return the class or null
     */
     public Class<?> classForName( String name ) {
-        CacheGeneration gen = generation;
-        Class<?> clas = gen.classes.get(name);
-        if (clas != null)
-            return clas;
-        if (gen.nonClasses.contains(name))
-            return null;
+        Class<?> clas = null;
         try {
             clas = plainClassForName( name );
         } catch ( ClassNotFoundException e ) { /*ignore*/ }
 
+        // try scripted class
         if ( clas == null && declaringInterpreter.getCompatibility() )
             clas = loadSourceClass( name );
 
-        if (clas != null)
-            cacheClassInfo(gen, name, clas);
         return clas;
     }
 
@@ -847,6 +781,8 @@ public class BshClassManager {
             c = Class.forName( name, false,
                 BshClassManager.class.getClassLoader() );
 
+        cacheClassInfo( name, c );
+
         return c;
     }
 
@@ -887,7 +823,11 @@ public class BshClassManager {
             speed later resolution
     */
     public void cacheClassInfo( String name, Class<?> value ) {
-        cacheClassInfo(generation, name, value);
+        if ( value != null ) {
+            absoluteClassCache.put(name, value);
+        }
+        else
+            absoluteNonClasses.add( name );
     }
 
     /**
@@ -916,7 +856,8 @@ public class BshClassManager {
         @see #reset() reset(), for external usage
     */
     protected void clearCaches() {
-        invalidateGeneration();
+        absoluteNonClasses.clear();
+        absoluteClassCache.clear();
         memberCache.clear();
     }
 
@@ -930,7 +871,7 @@ public class BshClassManager {
     /** Release what is held by name for a generated anonymous class.
      * It can no longer be resolved by name afterwards. */
     public void forgetAnonymousClass(String name) {
-        forgetClass(name);
+        absoluteClassCache.remove(name);
         String uuid = contexts.remove(name);
         if (uuid != null)
             This.contextStore.remove(uuid);
@@ -967,10 +908,7 @@ public class BshClassManager {
         classes supplied through the external classloader.
     */
     public void setClassLoader( ClassLoader externalCL ) {
-        synchronized (stateLock) {
-            externalClassLoader = externalCL;
-            invalidateGeneration();
-        }
+        externalClassLoader = externalCL;
         classLoaderChanged();
     }
 

@@ -124,14 +124,12 @@ class Name implements java.io.Serializable
     /**
         The result is a class
     */
-    transient Class<?> asClass;
-    private transient long asGeneration;
+    Class<?> asClass;
 
     /**
         The result is a static method call on the following class
     */
-    transient volatile Class<?> classOfStaticMethod;
-    private transient long staticMethodGeneration;
+    volatile Class<?> classOfStaticMethod;
 
     // End Cached result structures
 
@@ -639,14 +637,8 @@ class Name implements java.io.Serializable
     synchronized public Class<?> toClass()
         throws ClassNotFoundException, UtilEvalError
     {
-        final long generation = namespace.getClassManager().classSpaceGeneration();
-        if ( asClass != null ) {
-            if ( asGeneration == generation )
-                return asClass;
-            asClass = null;
-        }
-        if ( classOfStaticMethod != null && staticMethodGeneration != generation )
-            classOfStaticMethod = null;
+        if ( asClass != null )
+            return asClass;
 
         reset();
 
@@ -678,11 +670,8 @@ class Name implements java.io.Serializable
             throw new ClassNotFoundException(
                 "Class: " + value+ " not found in namespace");
 
-        if (generation == namespace.getClassManager().classSpaceGeneration()
-                && namespace.ensureClassLoaderListener()) {
+        if (namespace.ensureClassLoaderListener())
             asClass = clas;
-            asGeneration = generation;
-        }
         return clas;
     }
 
@@ -827,13 +816,11 @@ class Name implements java.io.Serializable
         String methodName = nameParts != null ? nameParts.suffix(1) : value;
         BshClassManager bcm = interpreter.getClassManager();
         NameSpace namespace = callstack.top();
-        final long generation = namespace.getClassManager().classSpaceGeneration();
 
         // Optimization - If classOfStaticMethod is set then we have already
         // been here and determined that this is a static method invocation.
         // Note: maybe factor this out with path below... clean up.
-        if ( classOfStaticMethod != null
-                && staticMethodGeneration == generation ) {
+        if ( classOfStaticMethod != null ) {
             // Validate if can invoke this static method
             Interpreter.mainSecurityGuard.canInvokeStaticMethod(classOfStaticMethod, methodName, args);
 
@@ -917,11 +904,8 @@ class Name implements java.io.Serializable
         Class<?> clas = ((ClassIdentifier)obj).getTargetClass();
 
         // cache the fact that this is a static method invocation on this class
-        if (generation == namespace.getClassManager().classSpaceGeneration()
-                && namespace.ensureClassLoaderListener()) {
+        if (namespace.ensureClassLoaderListener())
             classOfStaticMethod = clas;
-            staticMethodGeneration = generation;
-        }
 
         // return null; ???
         if ( clas == null )
