@@ -62,19 +62,33 @@ class BSHAmbiguousName extends SimpleNode
                     && !text.equals("global") )
             {
                 NameSpace ns = callstack.top();
-                Object obj = ns.getVariable( text, true );
+                Object obj = result == null ? ns.getVariable( text, true )
+                        : argumentValue( ns, result );
                 if ( obj != Primitive.VOID )
-                {
-                    if ( result != null )
-                        result.variable( ns, text );
                     return obj;
-                }
             }
             return getName( callstack.top() ).toObject(
                 callstack, interpreter, forceClass, result );
         } catch ( UtilEvalError e ) {
             throw e.toEvalError( this, callstack );
         }
+    }
+
+    private Object argumentValue( NameSpace ns, CallArguments.Result result )
+        throws UtilEvalError
+    {
+        if ( ns.getClass() != NameSpace.class && ns.getClass() != BlockNameSpace.class ) {
+            Object value = ns.getVariable( text, true );
+            if ( value != Primitive.VOID )
+                result.variable( ns, text );
+            return value;
+        }
+        Variable variable = ns.getVariableImpl( text, true );
+        Interpreter.debug("Get variable: ", text, " = ", variable);
+        Object value = ns.unwrapVariable( variable );
+        if ( value != Primitive.VOID )
+            result.type = variable.getType();
+        return value;
     }
 
     public Class<?> toClass( CallStack callstack, Interpreter interpreter )
@@ -85,7 +99,6 @@ class BSHAmbiguousName extends SimpleNode
         } catch ( ClassNotFoundException e ) {
             throw new EvalException( e.getMessage(), this, callstack, e );
         } catch ( UtilEvalError e2 ) {
-            // ClassPathException is a type of UtilEvalError
             throw e2.toEvalError( this, callstack );
         }
     }
@@ -106,10 +119,6 @@ class BSHAmbiguousName extends SimpleNode
         }
     }
 
-    /*
-        The interpretation of an ambiguous name is context sensitive.
-        We disallow a generic eval( ).
-    */
     public Object eval( CallStack callstack, Interpreter interpreter )
         throws EvalError
     {
