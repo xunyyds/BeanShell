@@ -24,6 +24,7 @@ import bsh.org.objectweb.asm.Type;
 public abstract class BshLambda {
 
     private static final Map<BshLambda, Class<?>> dummyTypesLambdas = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final String DUMMY_TYPE_PREFIX = BshLambda.class.getName() + "Type";
     private static final AtomicInteger dummyTypeCount = new AtomicInteger(1);
 
     private static final Map<Class<?>, Class<?>> ADAPTER_CACHE = new ConcurrentHashMap<>();
@@ -40,7 +41,7 @@ public abstract class BshLambda {
     }
 
     private static Class<?> generateDummyType(BshClassManager classManager) {
-        final String interfaceName = BshLambda.class.getName() + "Type" + BshLambda.dummyTypeCount.getAndIncrement();
+        final String interfaceName = DUMMY_TYPE_PREFIX + dummyTypeCount.getAndIncrement();
 
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC + Opcodes.ACC_ABSTRACT + Opcodes.ACC_INTERFACE, interfaceName.replace(".", "/"), null, "java/lang/Object", null);
@@ -58,8 +59,12 @@ public abstract class BshLambda {
     }
 
     protected static boolean isAssignable(Class<?> from, Class<?> to, int round) {
-        if (from == null || !from.getName().startsWith(BshLambda.class.getName() + "Type"))
+        if (from == null || !from.getName().startsWith(DUMMY_TYPE_PREFIX) || !Types.isFunctionalInterface(to))
             return false;
+        return matchesFunctionalInterface(from, to, round);
+    }
+
+    private static boolean matchesFunctionalInterface(Class<?> from, Class<?> to, int round) {
         Method method = BshLambda.methodFromFI(to);
         synchronized (BshLambda.dummyTypesLambdas) {
             for (Entry<BshLambda, Class<?>> entry : BshLambda.dummyTypesLambdas.entrySet())
@@ -166,7 +171,7 @@ public abstract class BshLambda {
     protected abstract boolean isAssignable(Method to, int round);
 
     protected <T> T convertTo(Class<T> functionalInterface) throws UtilEvalError {
-        if (!BshLambda.isAssignable(this.dummyType, functionalInterface, Types.BSH_ASSIGNABLE))
+        if (!matchesFunctionalInterface(this.dummyType, functionalInterface, Types.BSH_ASSIGNABLE))
             throw new UtilEvalError("This BshLambda can't be converted to " + functionalInterface.getName());
         Class<T> _class = getClassForFI(functionalInterface, classManager);
 
