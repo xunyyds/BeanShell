@@ -17,6 +17,7 @@
 package bsh;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -130,6 +131,53 @@ public class LongTokenTest {
         assertEquals(7, number.beginColumn);
         assertEquals(8, number.endColumn);
         assertEquals(ParserConstants.EOF, tokens.getNextToken().kind);
+    }
+
+    @Test
+    public void longTokenGrowthHasLinearAllocationCost() {
+        String value = letters(131072);
+        CountingStream stream = new CountingStream(value);
+        ParserTokenManager tokens = new ParserTokenManager(stream);
+        assertEquals(value, tokens.getNextToken().image);
+        assertEquals(ParserConstants.EOF, tokens.getNextToken().kind);
+        assertTrue("allocated slots: " + stream.allocatedSlots,
+                stream.allocatedSlots <= 5L * value.length());
+        stream.ReInit(new StringReader("42"));
+        assertEquals(4096, stream.bufsize);
+        tokens.ReInit(stream);
+        assertEquals("42", tokens.getNextToken().image);
+    }
+
+    @Test
+    public void growthAfterWrapPreservesBackedUpToken() throws IOException {
+        String value = letters(32768);
+        CountingStream stream = new CountingStream(value);
+        for (int i = 0; i < 3000; i++)
+            stream.readChar();
+        stream.backup(1);
+        assertEquals(value.charAt(2999), stream.BeginToken());
+        for (int i = 3000; i < value.length(); i++)
+            stream.readChar();
+        assertTrue(stream.wrapped);
+        assertEquals(value.substring(2999), stream.GetImage());
+        assertEquals(3000, stream.getBeginColumn());
+        assertEquals(value.length(), stream.getEndColumn());
+    }
+
+    private static final class CountingStream extends JavaCharStream {
+        long allocatedSlots;
+        boolean wrapped;
+
+        CountingStream(String value) {
+            super(new StringReader(value));
+        }
+
+        @Override
+        protected void ExpandBuff(boolean wrapAround) {
+            super.ExpandBuff(wrapAround);
+            allocatedSlots += buffer.length;
+            wrapped |= wrapAround;
+        }
     }
 
     private void assertComment(String start, String end) throws Exception {
