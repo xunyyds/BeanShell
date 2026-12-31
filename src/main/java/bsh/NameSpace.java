@@ -1785,7 +1785,50 @@ public class NameSpace
         while (!parents.isEmpty()) {
             NameSpace parent = parents.pop();
             if (parent.isClass || parent.isEnum) continue;
-            lambdaNS.variables.putAll(parent.variables);
+            parent.variables.forEach(lambdaNS.variables::putIfAbsent);
+            if (parent.methods != null) {
+                if (lambdaNS.methods == null)
+                    lambdaNS.methods = new ConcurrentHashMap<>();
+                parent.methods.forEach((name, overloads) -> {
+                    List<BshMethod> merged = lambdaNS.methods.computeIfAbsent(
+                        name, k -> new ArrayList<>());
+                    for (BshMethod method : overloads)
+                        if (!merged.contains(method)) merged.add(method);
+                });
+            }
+            if (parent.importedClasses != null) {
+                if (lambdaNS.importedClasses == null)
+                    lambdaNS.importedClasses = new ConcurrentHashMap<>();
+                parent.importedClasses.forEach(lambdaNS.importedClasses::putIfAbsent);
+            }
+            if (parent.importedPackages != null) {
+                if (lambdaNS.importedPackages == null)
+                    lambdaNS.importedPackages = new ArrayList<>();
+                for (String pkg : parent.importedPackages)
+                    if (!lambdaNS.importedPackages.contains(pkg))
+                        lambdaNS.importedPackages.add(pkg);
+            }
+            if (parent.importedCommands != null) {
+                if (lambdaNS.importedCommands == null)
+                    lambdaNS.importedCommands = new ArrayList<>();
+                for (String command : parent.importedCommands)
+                    if (!lambdaNS.importedCommands.contains(command))
+                        lambdaNS.importedCommands.add(command);
+            }
+            if (parent.importedObjects != null) {
+                if (lambdaNS.importedObjects == null)
+                    lambdaNS.importedObjects = new ArrayList<>();
+                for (Object object : parent.importedObjects)
+                    if (!lambdaNS.importedObjects.contains(object))
+                        lambdaNS.importedObjects.add(object);
+            }
+            if (parent.importedStatic != null) {
+                if (lambdaNS.importedStatic == null)
+                    lambdaNS.importedStatic = new ArrayList<>();
+                for (Class<?> clas : parent.importedStatic)
+                    if (!lambdaNS.importedStatic.contains(clas))
+                        lambdaNS.importedStatic.add(clas);
+            }
         }
         lambdaNS.variables.replaceAll((k, v) -> v.clone());
         return lambdaNS;
