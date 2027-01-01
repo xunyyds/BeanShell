@@ -1780,10 +1780,8 @@ public class NameSpace
 
     protected NameSpace toLambdaNameSpace() {
         NameSpace lambdaNS = this.copy();
-        Stack<NameSpace> parents = new Stack<>();
-        for (NameSpace ns = this.parent; ns != null; ns = ns.parent) parents.add(ns);
-        while (!parents.isEmpty()) {
-            NameSpace parent = parents.pop();
+        for (NameSpace parent = this.parent; parent != null;
+                parent = parent.parent) {
             if (parent.isClass || parent.isEnum) continue;
             parent.variables.forEach(lambdaNS.variables::putIfAbsent);
             if (parent.methods != null) {
@@ -1792,8 +1790,15 @@ public class NameSpace
                 parent.methods.forEach((name, overloads) -> {
                     List<BshMethod> merged = lambdaNS.methods.computeIfAbsent(
                         name, k -> new ArrayList<>());
-                    for (BshMethod method : overloads)
-                        if (!merged.contains(method)) merged.add(method);
+                    for (BshMethod method : overloads) {
+                        boolean shadowed = false;
+                        for (BshMethod existing : merged)
+                            if (existing.equals(method)) {
+                                shadowed = true;
+                                break;
+                            }
+                        if (!shadowed) merged.add(method);
+                    }
                 });
             }
             if (parent.importedClasses != null) {
