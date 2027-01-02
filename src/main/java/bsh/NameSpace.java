@@ -1763,7 +1763,7 @@ public class NameSpace
             final NameSpace clone = (NameSpace) clone();
             clone.thisReference = null;
             clone.variables = clone(variables);
-            clone.methods = clone(methods);
+            clone.methods = cloneMethods(methods);
             clone.importedClasses = clone(importedClasses);
             clone.importedPackages = clone(importedPackages);
             clone.importedCommands = clone(importedCommands);
@@ -1789,8 +1789,10 @@ public class NameSpace
                     lambdaNS.methods = new ConcurrentHashMap<>();
                 parent.methods.forEach((name, overloads) -> {
                     List<BshMethod> merged = lambdaNS.methods.computeIfAbsent(
-                        name, k -> new ArrayList<>());
+                        name, k -> new CopyOnWriteArrayList<>());
                     for (BshMethod method : overloads) {
+                        if (lambdaNS.hasImportedMethod(name, method.getParameterTypes()))
+                            continue;
                         boolean shadowed = false;
                         for (BshMethod existing : merged)
                             if (existing.equals(method)) {
@@ -1837,6 +1839,30 @@ public class NameSpace
         }
         lambdaNS.variables.replaceAll((k, v) -> v.clone());
         return lambdaNS;
+    }
+
+
+    private Map<String, List<BshMethod>> cloneMethods(
+            final Map<String, List<BshMethod>> source) {
+        if (source == null) {
+            return null;
+        }
+        final Map<String, List<BshMethod>> copy = new ConcurrentHashMap<>();
+        source.forEach((name, overloads) ->
+                copy.put(name, new CopyOnWriteArrayList<>(overloads)));
+        return copy;
+    }
+
+    private boolean hasImportedMethod(final String name, final Class<?>[] sig) {
+        for (Object object : nonNullList(importedObjects))
+            if (BshClassManager.memberCache.get(object.getClass())
+                    .findMethodOrProperty(name, sig) != null)
+                return true;
+        for (Class<?> clas : nonNullList(importedStatic))
+            if (BshClassManager.memberCache.get(clas)
+                    .findMethodOrProperty(name, sig) != null)
+                return true;
+        return false;
     }
 
 

@@ -78,4 +78,35 @@ public class LambdaParentScopeTest {
             + "run();");
         assertEquals("ArrayList", result);
     }
+
+    @Test
+    public void lambdaCreationDoesNotMutateDeclaringMethodScope() throws Exception {
+        Interpreter interpreter = new Interpreter();
+        Object result = interpreter.eval(
+            "String f(String value) { return \"outer-string\"; }"
+            + "String run() { String f(Object value) { return \"inner-object\"; }"
+            + " java.util.concurrent.Callable c = () -> f(\"x\");"
+            + " return c.call() + \":\" + f(\"x\"); }"
+            + "run();");
+        assertEquals("outer-string:inner-object", result);
+    }
+
+    public static class ImportedTarget {
+        public String greet(String value) {
+            return "java";
+        }
+    }
+
+    @Test
+    public void importedJavaMethodKeepsPrecedenceOverParentScriptMethod() throws Exception {
+        Interpreter interpreter = new Interpreter();
+        interpreter.set("target", new ImportedTarget());
+        Object result = interpreter.eval(
+            "String greet(String value) { return \"script\"; }"
+            + "String run() { importObject(target);"
+            + " java.util.concurrent.Callable c = () -> greet(\"x\");"
+            + " return c.call(); }"
+            + "run();");
+        assertEquals("java", result);
+    }
 }
