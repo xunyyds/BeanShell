@@ -50,4 +50,17 @@ public class KotlinFunctionLambdaTest {
             "f.apply(\"x\") == null;");
         assertEquals(true, result);
     }
+
+    @Test
+    public void kotlin_function_inside_method_calls_parent_script_method() throws Exception {
+        Object result = eval(
+            "import kotlin.jvm.functions.Function1;",
+            "String greet(String value) { return value.toUpperCase(); }",
+            "String run() {",
+            "    Function1 f = value -> greet(value);",
+            "    return f.invoke(\"x\");",
+            "}",
+            "run();");
+        assertEquals("X", result);
+    }
 }

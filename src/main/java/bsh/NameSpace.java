@@ -1763,7 +1763,7 @@ public class NameSpace
             final NameSpace clone = (NameSpace) clone();
             clone.thisReference = null;
             clone.variables = clone(variables);
-            clone.methods = clone(methods);
+            clone.methods = cloneMethods(methods);
             clone.importedClasses = clone(importedClasses);
             clone.importedPackages = clone(importedPackages);
             clone.importedCommands = clone(importedCommands);
@@ -1780,15 +1780,89 @@ public class NameSpace
 
     protected NameSpace toLambdaNameSpace() {
         NameSpace lambdaNS = this.copy();
-        Stack<NameSpace> parents = new Stack<>();
-        for (NameSpace ns = this.parent; ns != null; ns = ns.parent) parents.add(ns);
-        while (!parents.isEmpty()) {
-            NameSpace parent = parents.pop();
+        for (NameSpace parent = this.parent; parent != null;
+                parent = parent.parent) {
             if (parent.isClass || parent.isEnum) continue;
-            lambdaNS.variables.putAll(parent.variables);
+            parent.variables.forEach(lambdaNS.variables::putIfAbsent);
+            if (parent.methods != null) {
+                if (lambdaNS.methods == null)
+                    lambdaNS.methods = new ConcurrentHashMap<>();
+                parent.methods.forEach((name, overloads) -> {
+                    List<BshMethod> merged = lambdaNS.methods.computeIfAbsent(
+                        name, k -> new CopyOnWriteArrayList<>());
+                    for (BshMethod method : overloads) {
+                        if (lambdaNS.hasImportedMethod(name, method.getParameterTypes()))
+                            continue;
+                        boolean shadowed = false;
+                        for (BshMethod existing : merged)
+                            if (existing.equals(method)) {
+                                shadowed = true;
+                                break;
+                            }
+                        if (!shadowed) merged.add(method);
+                    }
+                });
+            }
+            if (parent.importedClasses != null) {
+                if (lambdaNS.importedClasses == null)
+                    lambdaNS.importedClasses = new ConcurrentHashMap<>();
+                parent.importedClasses.forEach(lambdaNS.importedClasses::putIfAbsent);
+            }
+            if (parent.importedPackages != null) {
+                if (lambdaNS.importedPackages == null)
+                    lambdaNS.importedPackages = new ArrayList<>();
+                for (String pkg : parent.importedPackages)
+                    if (!lambdaNS.importedPackages.contains(pkg))
+                        lambdaNS.importedPackages.add(pkg);
+            }
+            if (parent.importedCommands != null) {
+                if (lambdaNS.importedCommands == null)
+                    lambdaNS.importedCommands = new ArrayList<>();
+                for (String command : parent.importedCommands)
+                    if (!lambdaNS.importedCommands.contains(command))
+                        lambdaNS.importedCommands.add(command);
+            }
+            if (parent.importedObjects != null) {
+                if (lambdaNS.importedObjects == null)
+                    lambdaNS.importedObjects = new ArrayList<>();
+                for (Object object : parent.importedObjects)
+                    if (!lambdaNS.importedObjects.contains(object))
+                        lambdaNS.importedObjects.add(object);
+            }
+            if (parent.importedStatic != null) {
+                if (lambdaNS.importedStatic == null)
+                    lambdaNS.importedStatic = new ArrayList<>();
+                for (Class<?> clas : parent.importedStatic)
+                    if (!lambdaNS.importedStatic.contains(clas))
+                        lambdaNS.importedStatic.add(clas);
+            }
         }
         lambdaNS.variables.replaceAll((k, v) -> v.clone());
         return lambdaNS;
+    }
+
+
+    private Map<String, List<BshMethod>> cloneMethods(
+            final Map<String, List<BshMethod>> source) {
+        if (source == null) {
+            return null;
+        }
+        final Map<String, List<BshMethod>> copy = new ConcurrentHashMap<>();
+        source.forEach((name, overloads) ->
+                copy.put(name, new CopyOnWriteArrayList<>(overloads)));
+        return copy;
+    }
+
+    private boolean hasImportedMethod(final String name, final Class<?>[] sig) {
+        for (Object object : nonNullList(importedObjects))
+            if (BshClassManager.memberCache.get(object.getClass())
+                    .findMethodOrProperty(name, sig) != null)
+                return true;
+        for (Class<?> clas : nonNullList(importedStatic))
+            if (BshClassManager.memberCache.get(clas)
+                    .findMethodOrProperty(name, sig) != null)
+                return true;
+        return false;
     }
 
 
